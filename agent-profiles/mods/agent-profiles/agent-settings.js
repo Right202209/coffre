@@ -1,6 +1,6 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { knownAgents, appHome, readTextFile, writeTextFile, window, spaces, shared, setShared } from "herdr";
+import { knownAgents, appHome, readTextFile, writeTextFile, window, spaces, shared, setShared, settings } from "herdr";
 import { parseArguments, formatArguments, parsePrograms, agentOverride, saveAgentRun } from "./launch-config.js";
 import { PROFILE_FILE, DEFAULT_PROFILE, parseProfiles, agentProfiles, profileName, saveProfile, nextProfileName } from "./profiles.js";
 import { ORDER, entryId, orderedEntries, moveOrder } from "./order.js";
@@ -411,7 +411,8 @@ export class AgentSettings {
     const body = v_flex().id("agent-settings-body").w_full().min_w(0).text_color(t.foreground)
       .when(Boolean(this.bodyFocus), el => el.track_focus(this.bodyFocus))
       .on_size_change((size, cx) => {
-        const compact = size.width < 560;
+        const width = size.width / (Number(settings()?.zoom) || 1);
+        const compact = width < 560;
         if (compact !== this.compact) { this.compact = compact; cx.notify(); }
       })
       .on_mouse_down("left", (_e, cx) => { this.cancelDrag(cx); this.dragClick = false; })

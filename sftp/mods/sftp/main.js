@@ -1,22 +1,36 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, home, exec, hc, theme, props, shared, setShared, closeOverlay, openOverlay, run, nextCommand, pickFolder } from "herdr";
+import { appHome, home, exec, hc, theme, props, shared, setShared, closeOverlay, openOverlay, run, nextCommand, pickFolder, checking, layout, settings } from "herdr";
 import { CONNECTIONS_KEY, connectionFrom, machineConnections, joinPath, parentPath, visibleEntries, sizeLabel, makeTransfer } from "./model.js";
 
 const icon = (name, size = 15) => svg(`mods/sftp/${name}.svg`).size(size).flex_none();
 const message = error => String(error?.message || error);
 const terminalState = state => ["done", "error", "cancelled"].includes(state);
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
 
 export default class Sftp extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
     if (props()?.launcher) {
-      cx.spawn(async (cx) => {
-        for (;;) {
-          if (await nextCommand() === "focus") this.handle.focus();
-          cx.notify();
-        }
-      });
+      this.lastSidebarPx = findNode(layout(), "sidebar")?.size?.px;
+      this.launcherWidth = this.lastSidebarPx ?? 268;
+      if (!checking()) {
+        this.commandTask = cx.spawn(async (cx) => {
+          for (;;) {
+            const command = await nextCommand();
+            if (!command) break;
+            if (command === "focus") this.handle.focus();
+            cx.notify();
+          }
+        });
+      }
       return;
     }
     this.handle.focus();
@@ -56,6 +70,7 @@ export default class Sftp extends View {
       pane.filterInput.on("change", (_e, cx) => { pane.filter = pane.filterInput.value(); pane.selection = []; pane.scroll.scroll_to_item(0); cx.notify(); });
       this.panes[side] = pane;
     }
+    if (checking()) return;
     this.load("local", props()?.localPath || home(), cx);
     this.loadMachines(cx);
     if (props()?.connection) this.connect(props().connection, cx);
@@ -63,6 +78,7 @@ export default class Sftp extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
+        if (!command) break;
         if (command === "focus") this.handle.focus();
         cx.notify();
       }
@@ -324,7 +340,11 @@ export default class Sftp extends View {
   }
 
   async close() {
-    if (props()?.launcher) return;
+    this.commandTask?.cancel();
+    if (props()?.launcher) {
+      this.handle?.release();
+      return;
+    }
     this.closed = true;
     if (this.authTerminal) run("terminal.kill", { terminal: this.authTerminal });
     const job = this.queue.find(item => item.id && !terminalState(item.state));
@@ -498,24 +518,53 @@ export default class Sftp extends View {
 
   render() {
     const t = theme();
-    if (props()?.launcher) return h_flex().id("sftp-launcher").size_full().bg(t.chrome).px(8).text_size(13).overflow_hidden()
-      .track_focus(this.handle).on_key_down((event, cx) => {
-        if (event.key === "enter" || event.key === "space") {
-          run("mod.open", { name: "sftp" });
-          cx.stop_propagation();
-        }
-      })
-      .on_size_change((size, cx) => { if (size.width !== this.launcherWidth) { this.launcherWidth = size.width; cx.notify(); } })
-      .child(h_flex().id("open-sftp").h(28).w_full().px(8).gap(9).items_center().rounded(8)
-        .text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .on_click(() => run("mod.open", { name: "sftp" })).child(icon("transfer", 14)).when(this.launcherWidth > 100, el => el.child("SFTP")));
+    const zoom = Number(settings()?.zoom) || 1;
+    if (props()?.launcher) {
+      const sidebarPx = findNode(layout(), "sidebar")?.size?.px;
+      if (typeof sidebarPx === "number" && sidebarPx !== this.lastSidebarPx) {
+        this.lastSidebarPx = sidebarPx;
+        this.launcherWidth = sidebarPx;
+      }
+      const narrow = this.launcherWidth < 160;
+      const focused = this.handle.is_focused();
+      return h_flex().id("sftp-launcher").size_full().bg(t.chrome).px(narrow ? 0 : 8)
+        .items_center().when(narrow, el => el.justify_center()).text_size(12.5).overflow_hidden()
+        .track_focus(this.handle).on_key_down((event, cx) => {
+          if (event.key === "enter" || event.key === "space") {
+            run("mod.open", { name: "sftp" });
+            cx.stop_propagation();
+          } else if (event.key === "escape") {
+            run("pane.go", { direction: "right" });
+            cx.stop_propagation();
+          }
+        })
+        .on_size_change((size, cx) => {
+          const width = size.width / zoom;
+          if (Math.abs(width - this.launcherWidth) > 1) { this.launcherWidth = width; cx.notify(); }
+        })
+        .child(h_flex().id("open-sftp").h(28)
+          .when(narrow, el => el.w(28).justify_center().tooltip("SFTP 文件传输"))
+          .when(!narrow, el => el.w_full().px(8).gap(9))
+          .items_center().rounded(7).cursor_pointer()
+          .when(focused, el => el.bg(t.selected).text_color(t.foreground))
+          .when(!focused, el => el.text_color(t.muted))
+          .hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click(() => run("mod.open", { name: "sftp" }))
+          .child(icon("transfer", 14))
+          .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().child("SFTP"))));
+    }
+    const overlay = typeof props()?.overlay === "string" ? props().overlay : null;
     return h_flex().id("sftp-root").size_full().min_h(0).bg(t.popover).text_color(t.foreground).track_focus(this.handle)
-      .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } })
+      .on_size_change((size, cx) => {
+        const width = size.width / zoom;
+        if (Math.abs(width - this.width) > 1) { this.width = width; cx.notify(); }
+      })
       .on_key_down((event, cx) => {
         if (event.key === "escape") {
           if (this.folderSide) this.folderSide = null;
           else if (this.form) this.form = null;
-          else { closeOverlay(props().overlay); return; }
+          else if (overlay) { closeOverlay(overlay); return; }
+          else return;
         } else if (event.key === "enter") {
           const pane = this.panes[this.activeSide];
           const directory = pane.entries.find(e => pane.selection.includes(e.name) && e.directory);
@@ -536,7 +585,7 @@ export default class Sftp extends View {
             this.panes.remote.selection = [];
             cx.notify();
           }))
-          .child(this.button("close-sftp", "", () => closeOverlay(props().overlay), { glyph: "close" })))
+          .when(Boolean(overlay), el => el.child(this.button("close-sftp", "", () => closeOverlay(overlay), { glyph: "close" }))))
         .when(Boolean(this.notice), el => el.child(h_flex().px(14).py(8).gap(8).bg(t.raised)
           .child(div().flex_1().text_size(11.5).line_height("17px").text_color(t.muted).child(this.notice))
           .child(this.button("dismiss-notice", "", (_e, cx) => { this.notice = ""; cx.notify(); }, { glyph: "close" }))))

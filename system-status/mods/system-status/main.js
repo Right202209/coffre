@@ -1,9 +1,9 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { hc, theme, layout, run, props, focused, spaces, machines, panes, shared, setShared, nextCommand, settings } from "herdr";
+import { hc, theme, layout, run, props, focused, spaces, machines, panes, shared, setShared, nextCommand, settings, checking, window, closeOverlay } from "herdr";
 import { collect } from "./collectors.js";
 import { Coordinator } from "./coordinator.js";
-import { currentTarget, panelVisible } from "./context.js";
+import { currentTarget, panelVisible, findNode } from "./context.js";
 import { Graphics } from "./graphics.js";
 import { overview } from "./ui.js";
 import { translations } from "./i18n.js";
@@ -12,20 +12,39 @@ import { FileBrowser } from "./file-browser.js";
 export default class SystemStatus extends View {
   init(_options, cx) {
     this.options = props() ?? {};
+    this.closed = false;
+    if (this.options.launcher) {
+      this.handle = cx.focus_handle();
+      this.lastSidebarPx = findNode(layout(), "sidebar")?.size?.px;
+      this.launcherWidth = this.lastSidebarPx ?? 268;
+      if (!checking()) {
+        this.commandTask = cx.spawn(async cx => {
+          for (;;) {
+            const command = await nextCommand();
+            if (!command) break;
+            if (command === "focus") this.handle.focus();
+            cx.notify();
+          }
+        });
+      }
+      return;
+    }
     this.id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     this.coordinator = new Coordinator({ get: key => shared(key), set: (key, value) => setShared(key, value) }, this.id, this.options.intervalMs);
     this.graphics = new Graphics(this.id); this.assetKey = null; this.assets = null;
-    this.graphPending = false; this.paused = false; this.closed = false;
+    this.graphPending = false; this.paused = false;
     this.activeTab = shared("system-status.tab") === "files" ? "files" : "overview";
     this.handles = Array.from({ length: 5 }, () => cx.focus_handle());
     this.files = new FileBrowser(cx, this.options.language, () => this.context().target);
     this.heartbeat = 0; this.lastContext = "";
+    if (checking()) return;
     this.tick(cx);
     // Only lifecycle bookkeeping runs while hidden, because Herdr has no exposure event.
     this.timer = cx.timer.every(1000, cx => this.tick(cx));
     this.commandTask = cx.spawn(async cx => {
       for (;;) {
         const command = await nextCommand();
+        if (!command) break;
         if (command === "focus") this.handles[this.activeTab === "files" ? 1 : 0].focus();
         if (command === "refresh") this.refresh(cx);
         if (command === "files" || command === "overview") this.selectTab(command, cx);
@@ -35,7 +54,7 @@ export default class SystemStatus extends View {
   }
   context() {
     const options = props() ?? this.options;
-    const exposed = panelVisible(layout(), options, panes(), focused());
+    const exposed = panelVisible(layout(), options, panes(), focused(), window());
     return { target: currentTarget(spaces(), focused(), machines(), options),
       visible: exposed && !this.paused && this.activeTab === "overview", filesVisible: exposed && this.activeTab === "files" };
   }
@@ -80,10 +99,12 @@ export default class SystemStatus extends View {
   }
   async close() {
     this.closed = true; this.timer?.cancel(); this.commandTask?.cancel();
-    this.files.close();
-    this.coordinator.release(Date.now());
-    for (const handle of this.handles) handle.release();
-    await this.graphics.close();
+    this.handle?.release();
+    if (this.options.launcher) return;
+    this.files?.close();
+    this.coordinator?.release(Date.now());
+    for (const handle of this.handles ?? []) handle.release();
+    await this.graphics?.close();
   }
   refresh(cx) {
     if (this.activeTab === "files") this.files.refresh(cx);
@@ -94,11 +115,51 @@ export default class SystemStatus extends View {
     setShared("system-status.tab", tab);
     this.tick(cx); cx.notify();
   }
-  tab(index, id, label, icon, t) {
+  togglePanel() {
+    const targetId = this.options.node ?? "system-status-panel";
+    if (findNode(layout(), targetId)) run("layout.toggle", { id: targetId });
+    else run("mod.open", { name: "system-status" });
+  }
+  renderLauncher(t, l) {
+    const targetId = this.options.node ?? "system-status-panel";
+    const targetNode = findNode(layout(), targetId);
+    const active = Boolean(targetNode && !targetNode.hidden);
+    const sidebarPx = findNode(layout(), "sidebar")?.size?.px;
+    if (typeof sidebarPx === "number" && sidebarPx !== this.lastSidebarPx) {
+      this.lastSidebarPx = sidebarPx;
+      this.launcherWidth = sidebarPx;
+    }
+    const narrow = this.launcherWidth < 160;
+    const focused = this.handle.is_focused();
+    const zoom = Number(settings()?.zoom) || 1;
+    return h_flex().id("system-status-launcher").size_full().bg(t.chrome).px(narrow ? 0 : 8)
+      .items_center().when(narrow, el => el.justify_center()).text_size(12.5).overflow_hidden()
+      .track_focus(this.handle)
+      .on_size_change((size, cx) => {
+        const width = size.width / zoom;
+        if (Math.abs(width - this.launcherWidth) > 1) { this.launcherWidth = width; cx.notify(); }
+      })
+      .on_key_down((e, cx) => {
+        if (e.key === "enter" || e.key === "space") { this.togglePanel(); cx.stop_propagation(); }
+        else if (e.key === "escape") { run("pane.go", { direction: "right" }); cx.stop_propagation(); }
+      })
+      .child(h_flex().id("toggle-system-status").h(28)
+        .when(narrow, el => el.w(28).justify_center().tooltip(l.system))
+        .when(!narrow, el => el.w_full().px(8).gap(9))
+        .items_center().rounded(7).cursor_pointer()
+        .when(active || focused, el => el.bg(t.selected).text_color(t.foreground))
+        .when(!active && !focused, el => el.text_color(t.muted))
+        .hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => this.togglePanel())
+        .child(svg("mods/system-status/system.svg").size(14).flex_none().when(active, el => el.text_color(t.accent)))
+        .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().child(l.system)))
+        .when(!narrow && active, el => el.child(div().size(5).flex_none().rounded_full().bg(t.accent))));
+  }
+  tab(index, id, label, icon, t, bare) {
     const active = this.activeTab === id, handle = this.handles[index];
     return h_flex().id(`${id}-tab`).role("tab").aria_selected(active).set_position(index + 1, 2).accessibility_label(label)
-      .track_focus(handle).tab_stop(true).h(24).px(7).gap(5).rounded(4).items_center()
-      .bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.muted)
+      .track_focus(handle).tab_stop(true).h(24).px(7).gap(5).rounded(5).items_center()
+      .bg(active ? t.selected : bare ? "#00000000" : t.chrome).text_color(active ? t.foreground : t.muted)
       .hover(e => e.bg(t.hover)).when(handle.is_focused(), e => e.border(1).border_color(t.input))
       .on_click((_e, cx) => this.selectTab(id, cx))
       .on_key_down((e, cx) => {
@@ -112,7 +173,7 @@ export default class SystemStatus extends View {
   }
   button(index, id, label, icon, action, t) {
     return div().id(id).role("button").accessibility_label(label).tooltip(label)
-      .track_focus(this.handles[index]).tab_stop(true).size(24).flex_none().rounded(4)
+      .track_focus(this.handles[index]).tab_stop(true).size(24).flex_none().rounded(5)
       .flex().items_center().justify_center().text_color(t.muted)
       .hover(e => e.bg(t.hover).text_color(t.foreground))
       .when(this.handles[index].is_focused(), e => e.bg(t.selected).text_color(t.foreground))
@@ -122,13 +183,19 @@ export default class SystemStatus extends View {
       }).child(icon ? svg(`mods/system-status/${icon}.svg`).size(12) : div().text_size(12).child(this.paused ? "▶" : "Ⅱ"));
   }
   render(cx) {
-    const t = theme(), l = translations(this.options.language), { target, visible } = this.context();
+    const t = theme(), l = translations(this.options.language);
+    if (this.options.launcher) return this.renderLauncher(t, l);
+    const { target, visible } = this.context();
+    const bare = this.options.bare === true;
+    const overlay = typeof this.options.overlay === "string" ? this.options.overlay : null;
+    const hideId = this.options.hideNode ?? this.options.node;
     // Herdr re-renders on focus/layout changes. Switch subscriptions immediately,
     // including while another machine's collection is still in flight.
-    if (JSON.stringify([target.machine, target.connection, visible]) !== this.lastContext) this.tick(cx);
+    if (!checking() && JSON.stringify([target.machine, target.connection, visible]) !== this.lastContext) this.tick(cx);
     const state = this.coordinator.read(target.machine), s = state?.sample;
     const root = v_flex().id("system-status-root").size_full().min_w(0).overflow_hidden()
-      .bg(t.chrome).text_color(t.foreground).text_size(11)
+      .when(!bare, el => el.bg(t.chrome))
+      .text_color(t.foreground).text_size(11)
       .on_size_change((size, cx) => {
         // Size events use window pixels; layout breakpoints use unzoomed ones.
         const width = size.width / (Number(settings()?.zoom) || 1);
@@ -138,19 +205,23 @@ export default class SystemStatus extends View {
         if (e.keystroke === "r" && this.handles.some(handle => handle.is_focused())) { cx.stop_propagation(); this.refresh(cx); }
         else if (e.key === "escape") {
           cx.stop_propagation();
-          if (this.activeTab !== "files" || !this.files.cancel(cx)) run("pane.go", { direction: "left" });
+          if (this.activeTab !== "files" || !this.files.cancel(cx)) {
+            if (overlay) closeOverlay(overlay);
+            else run("pane.go", { direction: "left" });
+          }
         }
       })
-      .child(h_flex().h(33).flex_none().px(12).gap(5).items_center().border_b(0.5).border_color(t.border)
+      .child(h_flex().h(bare ? 32 : 33).flex_none().px(12).gap(5).items_center().border_b(0.5).border_color(t.border)
         .child(h_flex().role("tab_list").accessibility_label(l.system).flex_1().min_w(0).gap(3)
-          .child(this.tab(0, "overview", l.overview, "system", t))
-          .child(this.tab(1, "files", l.files, "folder", t)))
+          .child(this.tab(0, "overview", l.overview, "system", t, bare))
+          .child(this.tab(1, "files", l.files, "folder", t, bare)))
         .child(this.button(2, "refresh", (this.activeTab === "files" ? this.files.error : state?.error) ? l.retry : l.refresh,
           "refresh", (_e, cx) => this.refresh(cx), t))
         .when(this.activeTab === "overview", e => e.child(this.button(3, "pause", this.paused ? l.resume : l.pause, null, (_e, cx) => {
           this.paused = !this.paused; this.tick(cx); cx.notify();
         }, t)))
-        .when(Boolean(this.options.node), e => e.child(this.button(4, "hide", l.close, "close", () => run("layout.hide", { id: this.options.node }), t))));
+        .when(Boolean(overlay || hideId), e => e.child(this.button(4, "hide", l.close, "close",
+          () => overlay ? closeOverlay(overlay) : run("layout.hide", { id: hideId }), t))));
     if (this.activeTab === "files") return root
       .child(this.files.render(t, this.width ?? 344))
       .child(h_flex().h(27).flex_none().px(12).items_center().min_w(0).border_t(0.5).border_color(t.border)

@@ -1,9 +1,23 @@
 {
   "place": "none",
   "title": "Agent profiles",
+  "focusable": true,
   "overlay": {
     "kind": "dialog",
     "width": 900,
     "height": 620
-  }
+  },
+  "palette": [
+    {
+      "title": "Agent profiles",
+      "command": "mod.open",
+      "args": { "name": "agent-profiles" },
+      "words": "agents launcher profiles presets"
+    },
+    {
+      "title": "Agent launcher",
+      "command": "agent-profiles.launcher",
+      "words": "agents start quick launch profiles"
+    }
+  ]
 }

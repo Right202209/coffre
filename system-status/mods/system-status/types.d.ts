@@ -2,6 +2,14 @@
 export interface ModOptions {
   /** Layout node id; required to disambiguate multiple copies and expose the hide button. */
   node?: string;
+  /** Optional node id to hide on close when embedded inside a wrapper column or stack. Defaults to `node`. */
+  hideNode?: string;
+  /** Render without outer chrome background so the layout sheet surface and corners show through. */
+  bare?: boolean;
+  /** Render a compact sidebar toggle button for `node` (adapts to expanded and folded rail widths). */
+  launcher?: boolean;
+  /** Overlay id passed by Herdr when opened with `mod.open` / `openOverlay`. */
+  overlay?: string;
   /** Optional bound space. Otherwise follows focused()/active space. */
   space?: string;
   /** Explicit exposure supplied by an overlay owner. */

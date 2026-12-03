@@ -1,3 +1,13 @@
+export function findNode(tree, id) {
+  if (!tree || typeof tree !== "object") return null;
+  if (tree.id === id) return tree;
+  for (const child of tree.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
 export function currentTarget(spaceList, focus, machineList, options = {}) {
   const space = options.space ? spaceList.find(s => s.id === options.space)
     : spaceList.find(s => s.id === focus?.space) ?? spaceList.find(s => s.active);
@@ -8,8 +18,11 @@ export function currentTarget(spaceList, focus, machineList, options = {}) {
   return { machine, name: machine ?? "local", space: space.id,
     connection: info ? info.layout : "unsupported" };
 }
-export function panelVisible(tree, options, paneList, focus) {
+
+export function panelVisible(tree, options, paneList, focus, win = null) {
+  if (win?.visible === false) return false;
   if (typeof options.visible === "boolean") return options.visible;
+  if (typeof options.overlay === "string") return true;
   if (options.pane) {
     const pane = paneList.find(p => p.pane === options.pane);
     if (!pane || pane.tab !== focus?.tab) return false;

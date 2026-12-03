@@ -1,5 +1,33 @@
 {
   "place": "none",
   "focusable": true,
-  "title": "系统状态"
+  "title": "系统状态",
+  "overlay": {
+    "kind": "dialog",
+    "width": 440,
+    "height": 640
+  },
+  "palette": [
+    {
+      "title": "系统状态",
+      "command": "mod.open",
+      "args": { "name": "system-status" },
+      "words": "system status monitor cpu memory disk network files"
+    },
+    {
+      "title": "系统状态：概览",
+      "command": "system-status.overview",
+      "words": "system status overview metrics cpu memory"
+    },
+    {
+      "title": "系统状态：系统文件",
+      "command": "system-status.files",
+      "words": "system status files browser tree"
+    },
+    {
+      "title": "系统状态：刷新",
+      "command": "system-status.refresh",
+      "words": "system status refresh reload"
+    }
+  ]
 }

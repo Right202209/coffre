@@ -11,7 +11,7 @@ registerHooks({
     const names = {
       "herdr-test:gpui-kit": ["div", "svg", "image"],
       "herdr-test:gpui-base": ["h_flex", "v_flex", "InputState", "Input", "TextareaState", "Textarea"],
-      "herdr-test:herdr": ["knownAgents", "appHome", "readTextFile", "writeTextFile", "window", "spaces", "panes", "theme", "run", "openOverlay", "closeOverlay", "props", "shared", "setShared", "keys"],
+      "herdr-test:herdr": ["knownAgents", "appHome", "readTextFile", "writeTextFile", "window", "spaces", "panes", "theme", "run", "openOverlay", "closeOverlay", "props", "shared", "setShared", "keys", "checking", "layout", "settings", "nextCommand"],
     }[url];
     if (!names) return next(url, context);
     return { format: "module", shortCircuit: true,
@@ -85,6 +85,10 @@ export function fixture({ programs = null, profiles = null, agents, selection = 
     window: () => ({ platform: "linux" }), spaces: () => spaceList,
     panes: () => [{ focused: true, cwd: "/repo" }],
     props: () => ({ overlay: "launcher-overlay" }),
+    checking: () => false,
+    layout: () => null,
+    settings: () => ({ zoom: 1 }),
+    nextCommand: () => Promise.resolve(null),
     shared: key => shared.get(key), setShared: (key, value) => shared.set(key, value),
     theme: () => new Proxy({}, { get: () => "#aaaaaa" }),
     keys: () => [{ section: "global", keys: "ctrl-shift-t", action: "tab.new" }],

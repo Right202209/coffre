@@ -67,3 +67,33 @@ test("Close and Escape affect only this mod's own overlay", async () => {
   embedded.render(f.cx).handlers.on_key_down(key("escape"), f.cx);
   assert.deepEqual(f.closed, ["manager-overlay"]);
 });
+
+test("sidebar view opens launcher and profiles manager and adapts to folded rail", async () => {
+  const f = fixture();
+  runtime.layout = () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 } }] });
+  const mod = await load(f, { view: "sidebar" });
+  const expanded = mod.render(f.cx);
+  assert.ok(findElement(expanded, "agent-profiles-sidebar"));
+  assert.ok(findElement(expanded, "open-agent-launcher"));
+  assert.ok(findElement(expanded, "open-agent-profiles"));
+  findElement(expanded, "open-agent-launcher").handlers.on_click({}, f.cx);
+  assert.equal(f.overlays[0].props.view, "launcher");
+  assert.equal(f.overlays[0].props.returnToManager, false);
+  findElement(expanded, "open-agent-profiles").handlers.on_click({}, f.cx);
+  assert.equal(f.overlays[1].props.view, "profiles");
+  runtime.settings = () => ({ zoom: 2 });
+  expanded.handlers.on_size_change({ width: 88, height: 56 }, f.cx);
+  const rail = mod.render(f.cx);
+  assert.equal(findElement(rail, "open-agent-profiles"), null);
+  assert.ok(findElement(rail, "open-agent-launcher"));
+});
+
+test("checking mode skips background loads during herdr-app check", async () => {
+  const f = fixture();
+  let probed = false;
+  runtime.checking = () => true;
+  runtime.knownAgents = async () => { probed = true; return []; };
+  const mod = await load(f, { view: "profiles" });
+  assert.equal(probed, false);
+  assert.ok(findElement(mod.render(f.cx), "agent-profiles-manager"));
+});

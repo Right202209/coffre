@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, shared, setShared, appHome, readTextFile, keys, window } from "herdr";
+import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, shared, setShared, appHome, readTextFile, keys, window, checking } from "herdr";
 import { parsePrograms } from "./launch-config.js";
 import { PROFILE_FILE, DEFAULT_PROFILE, parseProfiles, launchChoices, findLaunch } from "./profiles.js";
 import { ORDER, entryId, orderedEntries, moveOrder } from "./order.js";
@@ -45,7 +45,7 @@ export default class AgentLauncher extends View {
       if (saved.profiles && typeof saved.profiles === "object" && !Array.isArray(saved.profiles)) this.selectedProfiles = { ...saved.profiles };
     }
     for (const key of ["terminal", "manage", "retry", "space", "worktree", "worktree-open"]) this.focuses.set(key, cx.focus_handle());
-    this.reload(cx);
+    if (!checking()) this.reload(cx);
   }
 
   async readChoices() {
