@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { panelVisible } from "../../../system-status/mods/system-status/context.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -146,7 +147,16 @@ function findEl(node, id) {
   return null;
 }
 
-function makeLayout({ panelHidden = true, panelActive = "files", systemHidden = false, systemId = "system-status-panel" } = {}) {
+function makeLayout({ panelHidden = true, panelActive = "files", stackSystem = true, standaloneId = null } = {}) {
+  const panelChildren = [
+    { id: "files", type: "block", content: { mod: "files", props: { bare: true } } },
+    { id: "changes", type: "block", content: { mod: "changes", props: { bare: true } } },
+  ];
+  if (stackSystem) {
+    panelChildren.push({ id: "system-status", type: "block", content: {
+      mod: "system-status", props: { node: "system-status", hideNode: "panel", bare: true },
+    } });
+  }
   const sheetChildren = [
     { id: "main", type: "block", content: { tab: "active" } },
     {
@@ -158,21 +168,17 @@ function makeLayout({ panelHidden = true, panelActive = "files", systemHidden = 
           id: "panel-body",
           type: "stack",
           active: panelActive,
-          children: [
-            { id: "files", type: "block", content: { mod: "files", props: { bare: true } } },
-            { id: "changes", type: "block", content: { mod: "changes", props: { bare: true } } },
-          ],
+          children: panelChildren,
         },
       ],
     },
   ];
-  if (systemId) {
+  if (standaloneId) {
     sheetChildren.push({
-      id: systemId,
+      id: standaloneId,
       type: "column",
-      hidden: systemHidden,
       children: [
-        { id: "system-status", type: "block", content: { mod: "system-status", props: { node: systemId, bare: true } } },
+        { id: "system-status", type: "block", content: { mod: "system-status", props: { node: standaloneId, bare: true } } },
       ],
     });
   }
@@ -209,17 +215,17 @@ function makeCx() {
 }
 
 test("panel-layout helpers resolve system panel node, label, and responsive budgets", async () => {
-  const { resolveSystemPanel, resolveSystemLabel, computePanelLayout } = await import("../panel-layout.js");
+  const { resolveStandaloneSystemPanel, resolveSystemLabel, computePanelLayout } = await import("../panel-layout.js");
 
-  const defaultTree = makeLayout();
-  assert.equal(resolveSystemPanel(defaultTree, {})?.id, "system-status-panel");
+  const defaultTree = makeLayout({ stackSystem: false, standaloneId: "system-status-panel" });
+  assert.equal(resolveStandaloneSystemPanel(defaultTree, {})?.id, "system-status-panel");
 
-  const legacyTree = makeLayout({ systemId: "system-panel" });
-  assert.equal(resolveSystemPanel(legacyTree, {})?.id, "system-panel");
+  const legacyTree = makeLayout({ stackSystem: false, standaloneId: "system-panel" });
+  assert.equal(resolveStandaloneSystemPanel(legacyTree, {})?.id, "system-panel");
 
-  const customTree = makeLayout({ systemId: "custom-sys" });
-  assert.equal(resolveSystemPanel(customTree, { systemNode: "custom-sys" })?.id, "custom-sys");
-  assert.equal(resolveSystemPanel(makeLayout({ systemId: null }), {}), null);
+  const customTree = makeLayout({ stackSystem: false, standaloneId: "custom-sys" });
+  assert.equal(resolveStandaloneSystemPanel(customTree, { systemNode: "custom-sys" })?.id, "custom-sys");
+  assert.equal(resolveStandaloneSystemPanel(makeLayout(), {}), null);
 
   assert.equal(resolveSystemLabel({}), "系统状态");
   assert.equal(resolveSystemLabel({ language: "en" }), "System");
@@ -242,8 +248,9 @@ test("panel-layout helpers resolve system panel node, label, and responsive budg
   assert.equal(noSystem.panelIcons, true);
 });
 
-test("coffre-tabs renders system-status button right beside Files and Changes before window controls", async () => {
+test("system status replaces Files and uses the same button to close the right panel", async () => {
   const { default: CoffreTabs } = await import("../main.js");
+  const { findNode } = await import("../sidebar.js");
   storage.clear();
   host.runs = [];
   host.shared.clear();
@@ -251,8 +258,8 @@ test("coffre-tabs renders system-status button right beside Files and Changes be
   host.spaces = [{ id: "sp-1", active: true, tabs: [{ id: "tb-1", name: "Terminal", named: false, active: true }] }];
   host.panes = [{ tab: "tb-1", pane: "p-1", program: { name: "zsh" } }];
   host.window = { platform: "windows", buttons: true, maximized: false, titlebar: "none", fullscreen: false };
-  host.props = { systemNode: "system-status-panel", language: "zh" };
-  host.layout = makeLayout({ panelHidden: false, panelActive: "files", systemHidden: false });
+  host.props = { language: "zh" };
+  host.layout = makeLayout({ panelHidden: false });
 
   const view = new CoffreTabs();
   view.init();
@@ -272,15 +279,77 @@ test("coffre-tabs renders system-status button right beside Files and Changes be
   assert.ok(minIdx > systemIdx, "window controls should appear after panel-system-status");
 
   const systemBtn = findEl(tree, "panel-system-status");
-  assert.equal(systemBtn.attrs.bg, host.theme.selected);
+  assert.equal(systemBtn.attrs.bg, undefined);
   assert.ok(systemBtn.nodes.includes("系统状态"));
+  assert.equal(findEl(tree, "panel-files").attrs.bg, host.theme.selected);
 
   systemBtn.handlers.on_click({}, cx);
-  assert.deepEqual(host.runs.at(-1), { cmd: "layout.toggle", args: { id: "system-status-panel" } });
+  assert.deepEqual(host.runs.splice(0), [
+    { cmd: "layout.select", args: { stack: "panel-body", child: "system-status" } },
+    { cmd: "layout.show", args: { id: "panel" } },
+  ]);
+  assert.deepEqual(JSON.parse(storage.get("panels")), { "sp-1": "system-status" });
 
-  const filesBtn = findEl(tree, "panel-files");
-  filesBtn.handlers.on_click({}, cx);
-  assert.deepEqual(host.runs.at(-1), { cmd: "layout.hide", args: { id: "panel" } });
+  findNode(host.layout, "panel-body").active = "system-status";
+  const selected = view.render(cx);
+  assert.equal(findEl(selected, "panel-system-status").attrs.bg, host.theme.selected);
+  assert.equal(findEl(selected, "panel-files").attrs.bg, undefined);
+  findEl(selected, "panel-system-status").handlers.on_click({}, cx);
+  assert.deepEqual(host.runs.splice(0), [{ cmd: "layout.hide", args: { id: "panel" } }]);
+  assert.deepEqual(JSON.parse(storage.get("panels")), { "sp-1": null });
+});
+
+test("coffre-tabs restores system status per space and records a close from inside the panel", async () => {
+  const { default: CoffreTabs } = await import("../main.js");
+  const { findNode } = await import("../sidebar.js");
+  storage.clear();
+  host.runs = [];
+  host.shared.clear();
+  host.props = { language: "en" };
+  host.spaces = [{ id: "sp-1", active: true }, { id: "sp-2", active: false }];
+  host.panes = [];
+  host.layout = makeLayout({ panelHidden: false, panelActive: "system-status" });
+  storage.set("panels", JSON.stringify({ "sp-2": "changes" }));
+
+  const view = new CoffreTabs();
+  view.init();
+  const cx = makeCx();
+  assert.ok(findEl(view.render(cx), "panel-system-status").nodes.includes("System"));
+  const switchSpace = (index, child) => {
+    host.spaces.forEach((space, i) => { space.active = index === i; });
+    view.render(cx);
+    assert.deepEqual(host.runs.splice(0), [
+      { cmd: "layout.select", args: { stack: "panel-body", child } },
+      { cmd: "layout.show", args: { id: "panel" } },
+    ]);
+    findNode(host.layout, "panel-body").active = child;
+    view.render(cx);
+  };
+  switchSpace(1, "changes");
+  switchSpace(0, "system-status");
+
+  findNode(host.layout, "panel").hidden = true;
+  assert.equal(findEl(view.render(cx), "panel-system-status").attrs.bg, undefined);
+  assert.deepEqual(JSON.parse(storage.get("panels")), { "sp-1": null, "sp-2": "changes" });
+});
+
+test("coffre-tabs can still toggle a standalone system panel in a personal layout", async () => {
+  const { default: CoffreTabs } = await import("../main.js");
+  storage.clear();
+  host.runs = [];
+  host.shared.clear();
+  host.props = { systemNode: "custom-sys" };
+  host.spaces = [];
+  host.panes = [];
+  host.layout = makeLayout({ stackSystem: false, standaloneId: "custom-sys" });
+
+  const view = new CoffreTabs();
+  view.init();
+  const cx = makeCx();
+  const button = findEl(view.render(cx), "panel-system-status");
+  assert.equal(button.attrs.bg, host.theme.selected);
+  button.handlers.on_click({}, cx);
+  assert.deepEqual(host.runs, [{ cmd: "layout.toggle", args: { id: "custom-sys" } }]);
 });
 
 test("coffre-tabs hides system-status button when no system panel node exists in layout", async () => {
@@ -292,7 +361,7 @@ test("coffre-tabs hides system-status button when no system panel node exists in
   host.spaces = [{ id: "sp-1", active: true, tabs: [{ id: "tb-1", name: "Terminal", named: false, active: true }] }];
   host.panes = [];
   host.props = {};
-  host.layout = makeLayout({ systemId: null });
+  host.layout = makeLayout({ stackSystem: false });
 
   const view = new CoffreTabs();
   view.init();
@@ -313,8 +382,8 @@ test("coffre-tabs handles hidden state, icon-only collapse, empty workspace.pane
   host.spaces = [{ id: "sp-1", active: true, tabs: [{ id: "tb-1", name: "Terminal", named: false, active: true }] }];
   host.panes = [];
   host.window = { platform: "macos", buttons: false, maximized: false, titlebar: "none", fullscreen: false };
-  host.props = { systemNode: "system-status-panel", language: "zh" };
-  host.layout = makeLayout({ panelHidden: true, systemHidden: true });
+  host.props = { language: "zh" };
+  host.layout = makeLayout({ panelHidden: true, panelActive: "system-status" });
 
   const view = new CoffreTabs();
   view.init();
@@ -345,18 +414,16 @@ test("coffre-tabs handles hidden state, icon-only collapse, empty workspace.pane
   assert.equal(findEl(tinyTree, "panel-changes"), null);
   assert.equal(findEl(tinyTree, "panel-system-status"), null);
 
-  // Disabled built-in panels: system-status still shows without leading separator margin.
+  // System status remains available when both built-in panels are disabled.
   host.shared.set("workspace.panels", []);
   view.rowWidth = 600;
   const soloTree = view.render(cx);
   assert.equal(findEl(soloTree, "panel-files"), null);
   assert.equal(findEl(soloTree, "panel-changes"), null);
-  const soloSys = findEl(soloTree, "panel-system-status");
-  assert.ok(soloSys);
-  assert.equal(soloSys.attrs.ml, undefined);
+  assert.ok(findEl(soloTree, "panel-system-status"));
 });
 
-test("layouts/coffre.json wires coffre-tabs beside Files and Changes and removes sidebar system launcher", () => {
+test("Coffre mounts system status in the same right-hand stack as Files and Changes", () => {
   const raw = fs.readFileSync(path.join(repoRoot, "layouts/coffre.json"), "utf8");
   const doc = JSON.parse(raw);
 
@@ -376,19 +443,30 @@ test("layouts/coffre.json wires coffre-tabs beside Files and Changes and removes
 
   const tabs = find(doc, "tabs");
   assert.equal(tabs?.content?.mod, "coffre-tabs");
-  assert.equal(tabs?.content?.props?.systemNode, "system-status-panel");
 
   const sheet = find(doc, "sheet");
-  const sheetIds = (sheet?.children ?? []).map(c => c.id);
-  assert.deepEqual(sheetIds, ["main", "panel", "system-status-panel"]);
-
-  const sysBlock = find(doc, "system-status");
+  assert.deepEqual(sheet?.children.map(child => child.id), ["main", "panel"]);
+  const panel = find(sheet, "panel");
+  assert.equal(panel.hidden, true);
+  const body = find(panel, "panel-body");
+  assert.equal(body.type, "stack");
+  assert.deepEqual(body.children.map(child => child.id), ["files", "changes", "system-status"]);
+  const sysBlock = body.children[2];
   assert.equal(sysBlock?.content?.mod, "system-status");
-  assert.equal(sysBlock?.content?.props?.node, "system-status-panel");
+  assert.equal(sysBlock?.content?.props?.node, sysBlock.id);
+  assert.equal(sysBlock?.content?.props?.hideNode, panel.id);
   assert.equal(sysBlock?.content?.props?.bare, true);
+
+  const options = sysBlock.content.props;
+  panel.hidden = false;
+  assert.equal(panelVisible(doc, options, [], null), false);
+  body.active = sysBlock.id;
+  assert.equal(panelVisible(doc, options, [], null), true);
+  panel.hidden = true;
+  assert.equal(panelVisible(doc, options, [], null), false);
 
   for (const gap of ["4", "8", "12"]) {
     assert.ok(doc.options.pane_gaps.set[gap]["panel"], `pane_gaps ${gap} should style panel`);
-    assert.ok(doc.options.pane_gaps.set[gap]["system-status-panel"], `pane_gaps ${gap} should style system-status-panel`);
+    assert.equal(doc.options.pane_gaps.set[gap]["system-status-panel"], undefined);
   }
 });

@@ -55,20 +55,22 @@ export default class SystemStatus extends View {
   context() {
     const options = props() ?? this.options;
     const exposed = panelVisible(layout(), options, panes(), focused(), window());
-    return { target: currentTarget(spaces(), focused(), machines(), options),
-      visible: exposed && !this.paused && this.activeTab === "overview", filesVisible: exposed && this.activeTab === "files" };
+    const target = currentTarget(spaces(), focused(), machines(), options);
+    const visible = exposed && !this.paused && this.activeTab === "overview";
+    const filesVisible = exposed && this.activeTab === "files";
+    const key = JSON.stringify([target.machine, target.connection, visible, filesVisible]);
+    return { target, visible, filesVisible, key };
   }
   tick(cx, retry = false) {
     if (this.closed) return;
-    const now = Date.now(), { target, visible, filesVisible } = this.context();
+    const now = Date.now(), { target, visible, filesVisible, key } = this.context();
     this.files.sync(filesVisible, cx);
-    const context = JSON.stringify([target.machine, target.connection, visible]);
     if (target.connection === "no-session") {
-      this.coordinator.release(now); this.lastContext = context; return;
+      this.coordinator.release(now); this.lastContext = key; return;
     }
-    if (context !== this.lastContext || now - this.heartbeat >= 5000) {
+    if (key !== this.lastContext || now - this.heartbeat >= 5000) {
       this.coordinator.subscribe(target.machine, target.connection, visible, visible, now);
-      this.lastContext = context; this.heartbeat = now;
+      this.lastContext = key; this.heartbeat = now;
     }
     this.coordinator.expire(now);
     const token = visible ? this.coordinator.claim(now, retry) : null;
@@ -185,15 +187,15 @@ export default class SystemStatus extends View {
   render(cx) {
     const t = theme(), l = translations(this.options.language);
     if (this.options.launcher) return this.renderLauncher(t, l);
-    const { target, visible } = this.context();
+    const { target, visible, key } = this.context();
     const bare = this.options.bare === true;
     const overlay = typeof this.options.overlay === "string" ? this.options.overlay : null;
     const hideId = this.options.hideNode ?? this.options.node;
     // Herdr re-renders on focus/layout changes. Switch subscriptions immediately,
     // including while another machine's collection is still in flight.
-    if (!checking() && JSON.stringify([target.machine, target.connection, visible]) !== this.lastContext) this.tick(cx);
+    if (!checking() && key !== this.lastContext) this.tick(cx);
     const state = this.coordinator.read(target.machine), s = state?.sample;
-    const root = v_flex().id("system-status-root").size_full().min_w(0).overflow_hidden()
+    const root = v_flex().id("system-status-root").size_full().min_w(0).min_h(0).overflow_hidden()
       .when(!bare, el => el.bg(t.chrome))
       .text_color(t.foreground).text_size(11)
       .on_size_change((size, cx) => {
@@ -211,7 +213,7 @@ export default class SystemStatus extends View {
           }
         }
       })
-      .child(h_flex().h(bare ? 32 : 33).flex_none().px(12).gap(5).items_center().border_b(0.5).border_color(t.border)
+      .child(h_flex().h(bare ? 32 : 33).flex_none().px(bare ? 14 : 12).gap(5).items_center().border_b(0.5).border_color(t.border)
         .child(h_flex().role("tab_list").accessibility_label(l.system).flex_1().min_w(0).gap(3)
           .child(this.tab(0, "overview", l.overview, "system", t, bare))
           .child(this.tab(1, "files", l.files, "folder", t, bare)))

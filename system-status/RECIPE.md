@@ -30,6 +30,8 @@
 
 一个 `mods/system-status/` 目录，`main.js` 默认导出继承 View 的类，`mod.json` 设置 `place: none` 和 `focusable: true`。个人布局中使用一个 block，推荐 size 344px、min 220px，并把节点 id 通过 `props.node` 传给 mod。无需依赖其他自定义 mod。
 
+Coffre 布局把 `system-status` block 与 Files、Changes 放在同一个 `panel-body` stack 中。`coffre-tabs` 用 `layout.select` 切换内容，用 `layout.show` 或 `layout.hide` 打开或关闭右侧面板，并按 space 保存选择。系统状态使用 `node: "system-status"` 跟踪自己的可见性，使用 `hideNode: "panel"` 关闭右侧面板，使用 `bare: true` 沿用布局背景。
+
 - `main.js`、`context.js`：标签、生命周期、机器与可见性判断。
 - `coordinator.js`：按机器共享的样本、24 点历史、请求租约与退避。
 - `collectors.js`、`protocol.js`、`metrics.js`：系统命令、带边界的十六进制协议和指标解析。

@@ -67,19 +67,6 @@
               "outside": "chrome"
             },
             "padding": 0
-          },
-          "system-status-panel": {
-            "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
-            "padding": 0
           }
         },
         "8": {
@@ -122,19 +109,6 @@
               "outside": "chrome"
             },
             "padding": 0
-          },
-          "system-status-panel": {
-            "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
-            "padding": 0
           }
         },
         "12": {
@@ -166,19 +140,6 @@
             }
           },
           "panel": {
-            "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
-            "padding": 0
-          },
-          "system-status-panel": {
             "background": "background",
             "corners": {
               "radii": [
@@ -375,7 +336,6 @@
           "content": {
             "mod": "coffre-tabs",
             "props": {
-              "systemNode": "system-status-panel",
               "language": "zh"
             }
           }
@@ -480,35 +440,21 @@
                               "bare": true
                             }
                           }
+                        },
+                        {
+                          "id": "system-status",
+                          "type": "block",
+                          "content": {
+                            "mod": "system-status",
+                            "props": {
+                              "node": "system-status",
+                              "hideNode": "panel",
+                              "bare": true,
+                              "language": "zh"
+                            }
+                          }
                         }
                       ]
-                    }
-                  ]
-                },
-                {
-                  "id": "system-status-panel",
-                  "type": "column",
-                  "size": {
-                    "px": 344
-                  },
-                  "min": 220,
-                  "max": 600,
-                  "padding": [
-                    1,
-                    0
-                  ],
-                  "children": [
-                    {
-                      "id": "system-status",
-                      "type": "block",
-                      "content": {
-                        "mod": "system-status",
-                        "props": {
-                          "node": "system-status-panel",
-                          "bare": true,
-                          "language": "zh"
-                        }
-                      }
                     }
                   ]
                 }

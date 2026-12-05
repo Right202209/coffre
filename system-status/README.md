@@ -27,7 +27,9 @@
 )
 ```
 
-`mod.json` 使用 `place: none`，安装后不会自动停靠。若正在使用官方布局，先复制：
+`mod.json` 使用 `place: none`。在 Coffre 布局中，点击顶部标签栏的「系统状态」，即可在右侧面板中与 Files、Changes 切换。再次点击当前入口或点击面板内的关闭按钮可收起右侧面板。Coffre 按 space 记住打开的是哪个面板。
+
+如果要在 Herdr 官方布局中独立挂载系统状态，先复制布局：
 
 ```sh
 herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
@@ -57,6 +59,8 @@ herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 | 参数 | 默认值 | 作用 |
 | --- | --- | --- |
 | `node` | 未设置 | 对应布局 block 的 id，用于判断面板可见性及显示隐藏按钮。布局集成推荐设置。 |
+| `hideNode` | `node` | 点击关闭时隐藏的布局节点。Coffre 中设为承载右侧面板的 `panel`。 |
+| `bare` | `false` | 使用布局提供的背景和边框。Coffre 中设为 `true`。 |
 | `space` | 当前 space | 固定到指定 space 的 machine；同时影响概览和文件树。 |
 | `language` | `"zh"` | 中文；设为 `"en"` 使用英文。 |
 | `intervalMs` | `5000` | 概览采样间隔，限制在 5000–60000 毫秒；文件树仍按需刷新。 |

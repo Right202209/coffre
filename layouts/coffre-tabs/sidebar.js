@@ -1,10 +1,12 @@
-import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
+import * as herdr from "herdr";
+
+const { layout, run, setShared, shared, window } = herdr;
 
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
 export const expanded = width => typeof width === "number" && width >= 160;
 export const railWidth = () => window()?.platform === "macos" ? 76 : 44;
-export const sidebarMode = () => layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
+export const sidebarMode = () => herdr.layoutOptions?.()?.sidebar_button === "hide" ? "hide" : "rail";
 export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);
 export const resizeSidebar = px => run("layout.resize", { ...SIDEBAR, px });
 // A hidden sidebar leaves the sheet at the window's edge, so a margin takes its place.

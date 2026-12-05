@@ -2,7 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, props } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
-import { resolveSystemPanel, resolveSystemLabel, computePanelLayout } from "./panel-layout.js";
+import { resolveStandaloneSystemPanel, resolveSystemLabel, computePanelLayout } from "./panel-layout.js";
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
@@ -176,8 +176,12 @@ export default class CoffreTabs extends View {
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
-    const enabled = shared("workspace.panels") ?? ["files", "changes"];
-    const systemPanel = resolveSystemPanel(root, options);
+    const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
+    const enabled = (shared("workspace.panels") ?? ["files", "changes"])
+      .filter(id => body?.children?.some(child => child.id === id));
+    const systemPanel = body?.children?.find(child => child.content?.mod === "system-status");
+    const standaloneSystemPanel = systemPanel ? null : resolveStandaloneSystemPanel(root, options);
+    if (systemPanel && !enabled.includes(systemPanel.id)) enabled.push(systemPanel.id);
     const systemLabel = resolveSystemLabel(options);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / zoom;
@@ -191,7 +195,7 @@ export default class CoffreTabs extends View {
     const { panelLabels, panelIcons, tabWidth, narrowTab } = computePanelLayout({
       tabRoom,
       enabled,
-      hasSystemPanel: Boolean(systemPanel),
+      hasSystemPanel: Boolean(systemPanel || standaloneSystemPanel),
       systemLabel,
     });
 
@@ -242,27 +246,17 @@ export default class CoffreTabs extends View {
         .when(c.active && !compact, el => el.child(foot("left").left(0)))
         .when(c.active && !compact, el => el.child(foot("right").right(0)));
     };
-    const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
     this.syncPanel(space, panel, body, enabled, cx);
-    const panelButton = (id, text, icon) => {
-      const on = panel && !panel.hidden && body?.active === id;
+    const panelButton = (id, text, icon, standalone = null) => {
+      const on = standalone ? !standalone.hidden : shownPanel(panel, body) === id;
       return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
         .accessibility_label(text).when(!panelLabels, el => el.tooltip(text))
         .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14)).when(panelLabels, el => el.child(text));
-    };
-    const hasBuiltinPanels = enabled.includes("files") || enabled.includes("changes");
-    const systemButton = () => {
-      const on = Boolean(systemPanel && !systemPanel.hidden);
-      return h_flex().id("panel-system-status").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
-        .when(hasBuiltinPanels, el => el.ml(2))
-        .accessibility_label(systemLabel).when(!panelLabels, el => el.tooltip(systemLabel))
-        .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => run("layout.toggle", { id: systemPanel.id }))
-        .child(svg("mods/system-status/system.svg").size(14))
-        .when(panelLabels, el => el.child(systemLabel));
+        .on_click((_e, cx) => {
+          if (standalone) run("layout.toggle", { id: standalone.id });
+          else this.choosePanel(space, on ? null : id, cx);
+        }).child(svg(icon).size(14)).when(panelLabels, el => el.child(text));
     };
     const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
@@ -291,7 +285,8 @@ export default class CoffreTabs extends View {
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
-        .when(panelIcons && Boolean(systemPanel), el => el.child(systemButton()))
+        .when(panelIcons && Boolean(systemPanel || standaloneSystemPanel), el => el.child(
+          panelButton(systemPanel?.id ?? "system-status", systemLabel, "mods/system-status/system.svg", standaloneSystemPanel)))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

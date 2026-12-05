@@ -6,9 +6,8 @@ const NARROW_TAB_THRESHOLD = 145;
 const FILES_LABEL_WIDTH = 64;
 const CHANGES_LABEL_WIDTH = 86;
 const ICON_BUTTON_WIDTH = 32;
-const SYSTEM_BUTTON_GAP = 2;
 
-export function resolveSystemPanel(root, options = {}) {
+export function resolveStandaloneSystemPanel(root, options = {}) {
   if (!root || typeof root !== "object") return null;
   if (typeof options?.systemNode === "string" && options.systemNode) {
     return findNode(root, options.systemNode);
@@ -39,9 +38,8 @@ export function computePanelLayout({ tabRoom, enabled = [], hasSystemPanel = fal
   const builtinCount = enabled.filter(panel => panel === "files" || panel === "changes").length;
   const builtinWidth = (enabled.includes("files") ? FILES_LABEL_WIDTH : 0)
     + (enabled.includes("changes") ? CHANGES_LABEL_WIDTH : 0);
-  const systemGap = hasSystemPanel && builtinCount > 0 ? SYSTEM_BUTTON_GAP : 0;
-  const panelWidths = builtinWidth + (hasSystemPanel ? estimateLabelWidth(systemLabel) + systemGap : 0);
-  const iconWidths = (builtinCount + (hasSystemPanel ? 1 : 0)) * ICON_BUTTON_WIDTH + systemGap;
+  const panelWidths = builtinWidth + (hasSystemPanel ? estimateLabelWidth(systemLabel) : 0);
+  const iconWidths = (builtinCount + (hasSystemPanel ? 1 : 0)) * ICON_BUTTON_WIDTH;
   const panelLabels = tabRoom >= MIN_TAB_WIDTH + panelWidths;
   const panelIcons = panelLabels || tabRoom >= MIN_TAB_WIDTH + iconWidths;
   const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
