@@ -8,7 +8,7 @@
 
 ## 安装与打开
 
-需要 Herdr app、herdr-core，以及 Linux 或 macOS 的系统命令；远程 machine 需已在 Herdr 中注册并可连接。先阅读 [RECIPE.md](RECIPE.md) 和 [mod 源码](mods/system-status/)。该 mod 通过 `hc exec` 在所选机器运行只读系统采集命令；系统文件标签在对应机器读取目录，按用户操作运行 `cp` / `mv`；动态 SVG 缓存写入 app home 的 `data/system-status/`。
+需要 Herdr app 和 herdr-core。支持 Linux、macOS 和原生 Windows。Windows 使用系统自带的 Windows PowerShell 5.1 及 CIM。Herdr 在 WSL 模式下运行时，本机指标和文件树对应当前 WSL 发行版。远程 machine 需已在 Herdr 中注册并可连接。采集和文件操作都通过 `hc exec` 在选定的机器上运行。[构建配方](RECIPE.md)
 
 从仓库根目录运行（Bash）：
 
@@ -27,15 +27,40 @@
 )
 ```
 
-`mod.json` 使用 `place: none`。在 Coffre 布局中，点击顶部标签栏的「系统状态」，即可在右侧面板中与 Files、Changes 切换。再次点击当前入口或点击面板内的关闭按钮可收起右侧面板。Coffre 按 space 记住打开的是哪个面板。
+在原生 Windows 上，从仓库根目录用 PowerShell 安装。
 
-如果要在 Herdr 官方布局中独立挂载系统状态，先复制布局：
+```powershell
+$appDir = $env:HERDR_APP_HOME
+if (-not $appDir) {
+  $configDir = $env:XDG_CONFIG_HOME
+  if (-not $configDir) { $configDir = Join-Path $HOME '.config' }
+  $appDir = Join-Path $configDir 'herdr-app'
+}
+$mods = Join-Path $appDir 'mods'
+$target = Join-Path $mods 'system-status'
+if (Test-Path -LiteralPath $target) { throw "已安装 system-status：$target" }
+$null = New-Item -ItemType Directory -Force -Path $mods
+Copy-Item -LiteralPath '.\system-status\mods\system-status' -Destination $target -Recurse -ErrorAction Stop
+herdr-app check $target
+```
+
+`mod.json` 使用 `place: none`，由当前布局决定系统状态的挂载位置。
+
+### Coffre 共享侧栏
+
+在窗口顶部点击「系统状态」、Files 或 Changes。三个入口共用同一个右侧侧栏，每次只显示一个面板。拖动侧栏分隔线调整宽度后，切换面板会沿用该宽度。[Coffre 布局](../layouts/coffre.json)
+
+再次点击当前入口，或点击系统状态面板右上角的关闭按钮，都可以收起侧栏。切回某个 space 时，Coffre 恢复该 space 上次显示的面板或收起状态。切到尚无记录的 space 时，侧栏默认收起。
+
+### Herdr 个人布局
+
+要从 Herdr 官方布局开始独立挂载系统状态，先复制布局。
 
 ```sh
 herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 ```
 
-在个人布局的 row 中加入下面的 block；`props.node` 必须对应本 block 的 id，用于判断可见性和隐藏面板。已有个人布局可直接使用，不必再次复制。
+在个人布局的 row 中加入下面的 block。`props.node` 与 block 的 `id` 一致，用于判断可见性和定位要收起的面板。已有个人布局可直接使用。
 
 ```json
 {
@@ -50,7 +75,7 @@ herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 }
 ```
 
-也可由另一个 mod 以 overlay 打开，显式传入 `props: {visible: true}`。普通 `mod.open` 没有可见性参数，适合先查看界面；要采集概览数据，请采用上面的布局或 overlay 集成。
+命令面板里的「系统状态」通过 `mod.open` 打开独立对话框。其他 mod 也可以通过 `openOverlay` 打开系统状态。
 
 ## 配置
 
@@ -58,8 +83,9 @@ herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 
 | 参数 | 默认值 | 作用 |
 | --- | --- | --- |
-| `node` | 未设置 | 对应布局 block 的 id，用于判断面板可见性及显示隐藏按钮。布局集成推荐设置。 |
-| `hideNode` | `node` | 点击关闭时隐藏的布局节点。Coffre 中设为承载右侧面板的 `panel`。 |
+| `node` | 未设置 | 对应布局 block 的 id，用于判断面板可见性。启动按钮可用它指定目标。 |
+| `hideNode` | 共享面板的 `panel` 或独立面板的 `node` | 覆盖关闭按钮要隐藏的布局节点。 |
+| `launcher` | `false` | 将此副本渲染为启动按钮。省略 `node` 时优先使用共享侧栏里的系统状态，随后查找 `system-status-panel`。 |
 | `bare` | `false` | 使用布局提供的背景和边框。Coffre 中设为 `true`。 |
 | `space` | 当前 space | 固定到指定 space 的 machine；同时影响概览和文件树。 |
 | `language` | `"zh"` | 中文；设为 `"en"` 使用英文。 |
@@ -71,6 +97,7 @@ herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 ## 概览
 
 - 显示 CPU、内存、磁盘、网络四组卡片、使用率环和最近 24 次采样趋势，以及负载、运行时间、系统、内核、交换空间和采集耗时。
+- Windows 显示固定磁盘、运行时间、系统版本和分页文件用量。负载均值一栏仅在 Linux 和 macOS 显示。
 - 跟随当前 space 的机器；可通过 `props.space` 固定到一个 space。没有 space 时显示无会话状态；无法连接或不支持的平台显示相应提示。
 - 默认每约 5 秒采集一次，可通过 `props.intervalMs` 调整到 5000–60000 毫秒。多副本共享采集结果，面板隐藏、暂停或切到文件标签时停止请求新的概览采样。
 - 支持刷新、暂停和恢复；有 `props.node` 时可隐藏面板。中文为默认语言，`props.language: "en"` 切为英文。默认减少动画，`props.reducedMotion: false` 启用资源条过渡。
@@ -85,11 +112,13 @@ herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 - 将文件或文件夹拖到目标文件夹上，目标高亮后松开即可移动；也可拖到树顶部显示当前目录名的标题行。拖动时底部状态栏显示目标。不会移入自身或子目录，也不会覆盖同名目标。移出面板或按 Esc 取消拖动。
 - 右键文件／文件夹显示复制路径、复制、移动／改名、刷新等操作，并在右侧标出对应快捷键；目录还可展开／收起或设为浏览根目录。菜单可用上下键、Enter 和 Esc 操作。
 - “复制路径”复制选中条目的完整路径；未选中时复制当前目录路径。
-- “复制…”执行 `cp`，“移动 / 改名…”执行 `mv`。填写目标路径后确认：已有目录接收条目，新路径指定新名称。已有同名目标会报错，不覆盖。操作表单中的相对目标路径以源条目所在目录为基准。
+- “复制…”和“移动 / 改名…”会要求确认目标路径。已有目录接收条目，新路径指定新名称。遇到同名目标时保留原内容并报错。操作表单中的相对目标路径以源条目所在目录为基准。
 - 支持普通文件、目录和符号链接；目录复制包含隐藏文件，保留符号链接。
 - 目录按需读取，用右上角刷新按钮更新；操作完成后自动刷新。每个目录最多读取 1000 项，整棵树最多显示 5000 行；深度超过 32 层或符号链接形成祖先循环时停止展开。只绘制可见行，支持滚轮和拖动滚动条。
 
-文件命令支持 Linux 和 macOS，遵循当前用户权限。命令超过 30 秒会提示检查是否已部分完成。
+Windows 文件树接受 `C:\Users`、`C:/Users`、`\\server\share\folder`、`~` 和相对路径。根目录按钮打开当前盘符或共享目录的根，隐藏文件开关使用 Windows 的 Hidden 属性。符号链接、目录联接等重解析点仅供查看。复制目录时遇到重解析点会停止。目录可在同一驱动器或共享目录内移动。
+
+文件命令遵循当前用户权限。命令超过 30 秒会提示检查是否已部分完成。
 
 ## 浏览位置与保存范围
 
@@ -130,7 +159,11 @@ node --test mods/system-status/tests/*.test.mjs
 herdr-app check mods/system-status
 ```
 
-`herdr-app check` 不覆盖输入和异步加载后的交互；还需在 app 内验证路径输入、树的展开收起、右键菜单、文件与文件夹拖放、长列表滚动，以及同一 machine 内切换 space 后位置保持不变、切换 machine 后显示对应文件树并恢复各自的位置。
+在 Coffre 窗口里，调整右侧侧栏宽度后依次打开三个面板，确认同一时刻只显示一个，并沿用调整后的宽度。在两个 space 中打开不同面板，来回切换确认各自恢复。分别用当前入口和系统状态的关闭按钮收起侧栏，再切回该 space 确认仍为收起状态。
+
+在 Herdr 窗口里还需验证路径输入、树的展开收起、右键菜单、拖放和长列表滚动。分别切换同一 machine 内的 space 与不同 machine，确认文件树恢复各自的位置。
+
+在 Windows 上可单独运行 `node --test mods/system-status/tests/windows.test.mjs`。原生用例会通过 PowerShell 读取指标，并在临时目录中验证中文路径、隐藏属性、复制、移动和拒绝覆盖。
 
 已在 Linux 原生 Herdr 窗口中验证本机与远程 machine 来回切换、同一 machine 内切换标签和 space，以及各自的目录、展开状态、选中项和滚动位置恢复。自动化测试还覆盖延迟响应、后台操作、重复提交和连接中断；macOS 命令分支仍需在对应系统上验证。
 

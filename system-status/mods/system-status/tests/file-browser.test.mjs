@@ -32,6 +32,30 @@ test("files load the local home on activation even without a space or session", 
   browser.close();
 });
 
+test("the local Windows file tree uses its own saved location and WSL still uses sh", async t => {
+  t.after(() => { host.platform = "linux"; host.wsl = undefined; });
+  host.platform = "windows";
+  const { cx, browser } = setup();
+  host.handler = async () => response(`PATH ${hex("D:/资料")}\nENTRY f 0 4 0 ${hex("文件.txt")} 0\nLIMIT 0`);
+  browser.sync(true, cx); await cx.settle();
+  assert.equal(host.calls[0][5], "powershell.exe");
+  assert.equal(browser.path, "D:/资料");
+  browser.selected = browser.visibleEntries()[0].path;
+  browser.copyPath(cx);
+  assert.equal(cx.clipboard, "D:\\资料\\文件.txt");
+  assert.equal(host.saved["system-status.files.browser.windows"].path, "D:/资料");
+  browser.close();
+
+  host.wsl = "Ubuntu";
+  host.handler = async () => listing("/home/test");
+  const guest = new FileBrowser(cx, "en");
+  guest.sync(true, cx); await cx.settle();
+  assert.equal(host.calls[1][5], "sh");
+  assert.equal(host.calls[1].at(-1), "~");
+  assert.equal(host.saved["system-status.files.browser"].path, "/home/test");
+  guest.close();
+});
+
 test("changing the active space on the same machine does not discard a pending directory load", async () => {
   const { cx, browser } = setup();
   let finishFirst;

@@ -1,7 +1,10 @@
 import { decodeOutput } from "./collectors.js";
 import { MAX_OUTPUT } from "./protocol.js";
+import { powershell, shellMissing } from "./core-exec.js";
+import { WINDOWS_ACTION_SCRIPT, windowsListScript } from "./windows-files.js";
 
 export const FILE_LIMIT = 1000;
+const WINDOWS_LIST_SCRIPT = windowsListScript(FILE_LIMIT);
 const HEADER = "HERDR_FILES_V1";
 const shellHelpers = `export LC_ALL=C
 hex() { od -An -v -tx1 | tr -d ' \\n'; }
@@ -109,17 +112,31 @@ function decodeHex(value) {
   catch { throw new FileError("invalid-name"); }
 }
 
-export function joinPath(folder, name) { return `${folder === "/" ? "" : folder}/${name}`; }
-export function parentPath(folder) { return folder.slice(0, folder.lastIndexOf("/")) || "/"; }
-export function browsePath(value, folder) {
+function windowsRoot(path) { return /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+\/)/i.exec(path)?.[0]; }
+export function isWindowsPath(path) { return Boolean(windowsRoot(path)); }
+export function rootPath(path) { return windowsRoot(path) ?? "/"; }
+export function joinPath(folder, name) { return `${folder}${folder.endsWith("/") ? "" : "/"}${name}`; }
+export function parentPath(folder) {
+  const root = rootPath(folder);
+  const end = folder.lastIndexOf("/");
+  return end < root.length ? root : folder.slice(0, end);
+}
+export function browsePath(value, folder, windows = false) {
   if (!value || value.includes("\0")) throw new FileError("invalid-path");
+  if (windows) {
+    const path = value.replaceAll("\\", "/");
+    if (/^[a-z]:|^\/\//i.test(path) || path === "~" || path.startsWith("~/")) return path;
+    if (path.startsWith("/")) return joinPath(rootPath(folder), path.slice(1));
+    return folder ? joinPath(folder, path) : path;
+  }
   return value.startsWith("/") || value === "~" || value.startsWith("~/") ? value : joinPath(folder, value);
 }
 
-export function parseFilePacket(output) {
+export function parseFilePacket(output, windows = false) {
   if (typeof output !== "string" || output.length > MAX_OUTPUT) throw new FileError("invalid-response");
   const lines = output.trimEnd().split("\n");
   if (lines.shift() !== HEADER || lines.pop() !== "END") throw new FileError("invalid-response");
+  const absolute = path => !path.includes("\0") && (windows ? isWindowsPath(path) && !path.includes("\\") : path.startsWith("/"));
   if (lines.length === 1 && lines[0].startsWith("ERROR ")) {
     const match = /^ERROR ([a-z-]+) ([0-9a-f]*)$/.exec(lines[0]);
     if (!match) throw new FileError("invalid-response");
@@ -127,22 +144,24 @@ export function parseFilePacket(output) {
   }
   if (lines.length === 1 && lines[0].startsWith("DONE ")) {
     const destination = decodeHex(lines[0].slice(5));
-    if (!destination.startsWith("/") || destination.includes("\0")) throw new FileError("invalid-response");
+    if (!absolute(destination)) throw new FileError("invalid-response");
     return { destination };
   }
   const pathLine = lines.shift(), limitLine = lines.pop();
   if (!pathLine?.startsWith("PATH ") || !/^LIMIT [01]$/.test(limitLine ?? "") || lines.length > FILE_LIMIT)
     throw new FileError("invalid-response");
   const path = decodeHex(pathLine.slice(5)), names = new Set();
-  if (!path.startsWith("/") || path.includes("\0")) throw new FileError("invalid-response");
+  if (!absolute(path)) throw new FileError("invalid-response");
   const entries = lines.map(line => {
-    const match = /^ENTRY ([dflo]) ([01]) (\d+|-) (-?\d+|-) ([0-9a-f]+)$/.exec(line);
-    if (!match) throw new FileError("invalid-response");
+    const match = /^ENTRY ([dflo]) ([01]) (\d+|-) (-?\d+|-) ([0-9a-f]+)(?: ([01]))?$/.exec(line);
+    if (!match || windows !== Boolean(match[6])) throw new FileError("invalid-response");
     const name = decodeHex(match[5]);
-    if (name === "." || name === ".." || /[\/\0]/.test(name) || names.has(name)) throw new FileError("invalid-response");
+    if (name === "." || name === ".." || /[\/\0]/.test(name) || windows && name.includes("\\") || names.has(name))
+      throw new FileError("invalid-response");
     names.add(name);
     const size = Number(match[3]), modified = Number(match[4]) * 1000;
     return { name, path: joinPath(path, name), kind: match[1], directory: match[2] === "1",
+      ...(windows ? { hidden: match[6] === "1", readOnly: match[1] === "l" } : {}),
       size: Number.isSafeInteger(size) && size >= 0 ? size : null,
       modified: Number.isSafeInteger(modified) && Math.abs(modified) <= 8640000000000000 ? modified : null };
   });
@@ -150,10 +169,15 @@ export function parseFilePacket(output) {
   return { path, entries, limited: limitLine === "LIMIT 1" };
 }
 
-async function request(hc, machine, script, args) {
+async function request(hc, machine, script, windowsScript, args, windows) {
   if (args.some(arg => typeof arg !== "string" || arg.includes("\0"))) throw new FileError("invalid-path");
-  const response = await hc(["exec", "--json", "--timeout", "30", ...(machine == null ? [] : ["--on", machine]),
-    "--", "sh", "-c", script, "herdr-system-files", ...args]);
+  const routing = ["exec", "--json", "--timeout", "30", ...(machine == null ? [] : ["--on", machine]), "--"];
+  let response;
+  if (!windows) {
+    response = await hc([...routing, "sh", "-c", script, "herdr-system-files", ...args]);
+    windows = machine != null && (shellMissing(response.stdout) || shellMissing(response.stderr));
+  }
+  if (windows) response = await hc([...routing, ...powershell(windowsScript, args)]);
   if (response.code !== 0) throw new FileError("exec-failed");
   if (typeof response.stdout !== "string" || response.stdout.length > Math.ceil(MAX_OUTPUT * 4 / 3) + 8192)
     throw new FileError("too-large");
@@ -166,17 +190,17 @@ async function request(hc, machine, script, args) {
   let output;
   try { output = result.stdout.startsWith(`${HEADER}\n`) ? result.stdout : decodeOutput(result.stdout); }
   catch { throw new FileError("invalid-response"); }
-  return parseFilePacket(output);
+  return parseFilePacket(output, windows);
 }
 
-export async function listFiles(hc, machine, path) {
-  const result = await request(hc, machine, FILE_LIST_SCRIPT, [path]);
+export async function listFiles(hc, machine, path, windows = false) {
+  const result = await request(hc, machine, FILE_LIST_SCRIPT, WINDOWS_LIST_SCRIPT, [path], windows);
   if (!("entries" in result)) throw new FileError("invalid-response");
   return result;
 }
-export async function operateFile(hc, machine, action, source, destination, base) {
+export async function operateFile(hc, machine, action, source, destination, base, windows = false) {
   if (!["cp", "mv"].includes(action)) throw new FileError("invalid-action");
-  const result = await request(hc, machine, FILE_ACTION_SCRIPT, [action, source, destination, base]);
+  const result = await request(hc, machine, FILE_ACTION_SCRIPT, WINDOWS_ACTION_SCRIPT, [action, source, destination, base], windows);
   if (!("destination" in result)) throw new FileError("invalid-response");
   return result.destination;
 }

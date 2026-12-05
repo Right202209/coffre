@@ -8,6 +8,17 @@ export function findNode(tree, id) {
   return null;
 }
 
+function isSystemPanel(node) {
+  return node.content?.mod === "system-status" && !node.content.props?.launcher;
+}
+
+export function findSharedPanel(tree, nodeId) {
+  const panel = findNode(tree, "panel");
+  const stack = panel?.children?.find(child => child.id === "panel-body" && child.type === "stack");
+  const child = stack?.children?.find(child => isSystemPanel(child) && (!nodeId || child.id === nodeId));
+  return child ? { panel, stack, child } : null;
+}
+
 export function currentTarget(spaceList, focus, machineList, options = {}) {
   const space = options.space ? spaceList.find(s => s.id === options.space)
     : spaceList.find(s => s.id === focus?.space) ?? spaceList.find(s => s.active);
@@ -33,7 +44,7 @@ export function panelVisible(tree, options, paneList, focus, win = null) {
   function visit(node, visible) {
     if (!node || typeof node !== "object") return;
     const active = visible && !node.hidden;
-    if ((options.node && node.id === options.node) || (!options.node && node.content?.mod === "system-status")) {
+    if (options.node ? node.id === options.node : isSystemPanel(node)) {
       copies++; shown ||= active;
     }
     for (const child of node.children ?? []) visit(child, active && (node.type !== "stack" || node.active === child.id));

@@ -2,7 +2,7 @@
 export const MAX_OUTPUT = 1024 * 1024;
 export const MAX_SECTION = 65536;
 const keys = new Set(["platform", "cpu0", "cpu1", "memory", "net0", "net1", "time0", "time1",
-  "load", "boot", "os", "kernel", "cores", "top", "processes", "mounts", "disk"]);
+  "load", "boot", "os", "kernel", "cores", "top", "processes", "mounts", "disk", "windows"]);
 function utf8(hex) {
   // Herdr does not promise TextDecoder. decodeURIComponent validates UTF-8 strictly.
   try { return decodeURIComponent(hex.replace(/../g, b => `%${b}`)); }

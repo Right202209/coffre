@@ -2,11 +2,11 @@
 export interface ModOptions {
   /** Layout node id; required to disambiguate multiple copies and expose the hide button. */
   node?: string;
-  /** Optional node id to hide on close when embedded inside a wrapper column or stack. Defaults to `node`. */
+  /** Optional node id to hide on close. Defaults to the shared panel container, or `node` in a standalone layout. */
   hideNode?: string;
   /** Render without outer chrome background so the layout sheet surface and corners show through. */
   bare?: boolean;
-  /** Render a compact sidebar toggle button for `node` (adapts to expanded and folded rail widths). */
+  /** Render a compact sidebar toggle button for `node` or the detected shared panel. */
   launcher?: boolean;
   /** Overlay id passed by Herdr when opened with `mod.open` / `openOverlay`. */
   overlay?: string;
@@ -32,7 +32,7 @@ export interface Disk {
   total: number; used: number; available: number; percent: number;
 }
 export interface Sample {
-  at: number; platform: "Linux" | "Darwin";
+  at: number; platform: "Linux" | "Darwin" | "Windows";
   cpu: { percent: number | null; count: number | null; cores: { name: string; percent: number | null }[] };
   memory: Memory | null;
   network: { rx: number | null; tx: number | null; interfaces: { name: string; rx: number | null; tx: number | null }[] } | null;

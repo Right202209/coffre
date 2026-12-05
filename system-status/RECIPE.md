@@ -6,7 +6,7 @@
 
 ## What you see
 
-推荐面板宽 344 逻辑像素。顶部 33px 标签栏包含两个标签、刷新按钮，以及概览的暂停按钮；绑定布局节点时显示关闭按钮。底部 27px 状态栏，中间区域可以滚动。整体使用当前 `theme()` 的 chrome、foreground、muted、selected、border 和 input 色，正文 11px，指标数字使用 Geist Mono。
+Coffre 的右侧容器 `panel` 默认宽 368 逻辑像素，用户可拖动分隔线调整。独立挂载时推荐 344 逻辑像素。顶部标签栏包含两个标签、刷新按钮和概览的暂停按钮，有可关闭的布局节点或对话框时显示关闭按钮。底部 27px 状态栏，中间区域可以滚动。整体使用当前 `theme()` 的 chrome、foreground、muted、selected、border 和 input 色，正文 11px，指标数字使用 Geist Mono。
 
 概览先显示机器名，然后是 CPU、内存、磁盘、网络四张卡片，两列排列；窄于 260px 时改为单列。每张卡片包含图标、17px 主指标、详情、64px 使用率环和 34px 趋势图。继续向下显示负载、运行时间、系统、内核、交换空间和采集耗时，以及每核负载、磁盘、网络接口和进程内存。各明细最多显示 12 个核心、12 个磁盘、5 个网卡、5 个进程。资源条超过 60% 为黄色，超过 85% 使用主题 blocked 色。
 
@@ -24,13 +24,15 @@
 
 拖动文件或文件夹超过 5px 开始移动手势，放到有效文件夹或树根目录行后立即在该 machine 执行 mv，并展开接收目录。放到原父目录、文件、自身或其子目录不执行。移出面板、按 Escape 或隐藏文件标签取消拖动。右键菜单始终作用于被右击的路径，包含复制路径、复制、移动／改名、刷新；目录增加展开／收起和设为浏览根目录。点击菜单外、Escape 或选择操作关闭菜单。
 
-标签可通过方向键、Home、End、Enter、Space 操作。面板控制获得焦点时按 r 刷新；Escape 优先取消文件操作表单，否则尝试把键盘交给左侧 pane。隐藏按钮调用绑定节点的 `layout.hide`。
+标签可通过方向键、Home、End、Enter、Space 操作。面板控制获得焦点时按 r 刷新；Escape 优先取消文件操作表单，否则尝试把键盘交给左侧 pane。布局内的关闭按钮通过 `layout.hide` 收起容器。在 Coffre 中，再点当前入口也可以收起侧栏，收起状态和面板选择均按 space 保存。
 
 ## Built from
 
 一个 `mods/system-status/` 目录，`main.js` 默认导出继承 View 的类，`mod.json` 设置 `place: none` 和 `focusable: true`。个人布局中使用一个 block，推荐 size 344px、min 220px，并把节点 id 通过 `props.node` 传给 mod。无需依赖其他自定义 mod。
 
-Coffre 布局把 `system-status` block 与 Files、Changes 放在同一个 `panel-body` stack 中。`coffre-tabs` 用 `layout.select` 切换内容，用 `layout.show` 或 `layout.hide` 打开或关闭右侧面板，并按 space 保存选择。系统状态使用 `node: "system-status"` 跟踪自己的可见性，使用 `hideNode: "panel"` 关闭右侧面板，使用 `bare: true` 沿用布局背景。
+Coffre 将系统状态、Files 和 Changes 放入 `panel` 下的 `panel-body` stack。`panel` 定义三个面板共用的位置和宽度。`coffre-tabs` 用 `layout.select` 选择 stack 的活动子项，用 `layout.show` 和 `layout.hide` 控制 `panel`，并在自己的 `localStorage` 中按 space 保存活动面板或收起状态。
+
+系统状态使用 `node: "system-status"` 跟踪可见性，用 `bare: true` 沿用布局背景。关闭时优先使用显式 `hideNode`，省略时自动查找共享容器 `panel`，独立挂载时使用 `node`。设置 `launcher: true` 的副本渲染为启动按钮，打开共享面板时先选择系统状态子项，再显示 `panel`。系统状态已经可见时，启动按钮隐藏 `panel`。
 
 - `main.js`、`context.js`：标签、生命周期、机器与可见性判断。
 - `coordinator.js`：按机器共享的样本、24 点历史、请求租约与退避。
@@ -41,17 +43,19 @@ Coffre 布局把 `system-status` block 与 Files、Changes 放在同一个 `pane
 
 使用 gpui-kit 的 View/div/svg，gpui-base 的 flex 和输入状态，GPUI 指针／滚轮事件及自行绘制的树滚动条；Herdr API 包括 `theme`、`props`、`layout`、`focused`、`spaces`、`machines`、`panes`、`shared/setShared`、`hc`、`nextCommand`、`run` 和 `appHome`。命令包括 `layout.hide`、`pane.go`；mod 自己接收 focus、refresh、files、overview 命令。
 
-通过 `hc exec --json --timeout 10 [--on machine] -- sh -c ...` 采集机器状态。Linux 使用 `/proc`、`/etc/os-release`、`ps`、`df` 等；macOS 使用 `top`、`netstat`、`sysctl`、`sw_vers`、`ps`、`df`。目录读取和文件操作通过 `hc exec` 执行，远程使用 `--on machine`，并在请求发起时固定机器。动态图表通过 Herdr 的 `fs/promises` 写入 `data/system-status/`，保留有限代数并在关闭时清理。
+通过 `hc exec --json --timeout 10` 采集机器状态。Linux 和 WSL 使用 `/proc`、`/etc/os-release`、`ps`、`df`，macOS 使用 `top`、`netstat`、`sysctl`、`sw_vers`、`ps`、`df`。原生 Windows 运行 `powershell.exe`，用 CIM 读取 CPU、内存、分页文件和固定磁盘，用 .NET 网络计数器计算速率，并用 `Get-Process` 读取进程工作集。
 
-共享数据包含 `system-status.v1:<机器 JSON>`、`system-status.tab`、本机目录设置 `system-status.files.browser` 和远程目录设置 `system-status.files.browser.machine:<机器 JSON>`。文件树和滚动位置在每个面板副本内按机器缓存。可选 props 为 node、space、visible、pane、language、intervalMs、reducedMotion；自定义 overlay 需要明确传 `visible: true`，布局副本优先传准确的 node。
+目录读取、复制和移动也通过 `hc exec` 执行。远程命令用 `--on machine` 固定目标。只有远程 core 确认 `sh` 未能启动时才改用 PowerShell。PowerShell 参数编码为 UTF-16LE 后传入，路径按字面值处理。Windows 文件树使用盘符或 UNC 路径和 Hidden 属性，重解析点只显示条目。目录复制完成后再将临时目录移动到目标名称，文件复制和移动都拒绝替换已有目标。动态图表通过 Herdr 的 `fs/promises` 写入 `data/system-status/`，保留有限代数并在关闭时清理。
+
+共享数据包含 `system-status.v1:<机器 JSON>`、`system-status.tab`、本机目录设置 `system-status.files.browser` 和远程目录设置 `system-status.files.browser.machine:<机器 JSON>`。文件树和滚动位置在每个面板副本内按机器缓存。布局相关 props 包括 `node`、`hideNode`、`bare`、`launcher`、`pane` 和 `visible`。`space`、`language`、`intervalMs` 和 `reducedMotion` 分别控制绑定的 space、语言、刷新间隔和动画。
 
 ## Watch out
 
 只用 machine 身份切换文件树，不要用 space、终端、会话或终端 cwd 重置浏览位置。远程不可用时不能退回本机执行。切换前发出的异步响应只能更新原机器，未提交表单不能跨 machine 执行。不要因一次失败导航保存无效路径。用户路径通过参数传递，保留 Unicode、空格、引号和换行；协议解析需拒绝不完整或超限输出。
 
-每目录最多 1000 项，整棵树最多 5000 行、32 层深度；通过真实目录路径阻止符号链接指回祖先。文件命令最多运行 30 秒；超时可能已经部分完成，错误提示必须保留这一点。指标支持 Linux/macOS，其他平台提示不可用；没有当前 space 时概览无数据，文件浏览仍然可用。
+每目录最多 1000 项，整棵树最多 5000 行、32 层深度。Linux 和 macOS 通过真实目录路径阻止符号链接指回祖先，Windows 禁止通过重解析点展开或执行文件操作。文件命令最多运行 30 秒，超时提示需要说明操作可能已经部分完成。没有当前 space 时概览无数据，文件浏览仍然可用。
 
-刷新间隔限制在 5–60 秒，原生动画默认关闭。可见性来自布局节点、pane 或显式 props，不要认为普通 `mod.open` 会自动提供可见性信息。图表写到 data 而不是 mods，避免触发热重载。移动包目录时保留 `mods/system-status/` 资源路径及运行目录内部的相对导入。
+刷新间隔限制在 5–60 秒，原生动画默认关闭。可见性由布局节点及其祖先、pane、Herdr 传入的 overlay id 或显式 `visible` 决定。计算系统状态面板的可见性时排除启动按钮。图表写入 `data/system-status/`，避免触发热重载。移动包目录时保留 `mods/system-status/` 资源路径及运行目录内部的相对导入。
 
 预览来自隔离窗口的文件树和右键菜单截图，裁剪后只保留面板。GPUI 的延迟虚拟列表行不允许注册指针处理器，所以在普通 render 中只构建可见行；不要把拖放事件注册放入延迟行回调。指针与 `on_size_change` 尺寸按窗口像素报告，随 Herdr 缩放变大；菜单位置、视口高度、滚动和宽度断点都要先除以 `settings().zoom`，否则缩放后右键菜单会被推出面板底部。
 
@@ -63,3 +67,5 @@ Coffre 布局把 `system-status` block 与 Files、Changes 放在同一个 `pane
 4. 在临时目录中通过菜单和拖放实际复制、移动文件和文件夹，目标已有同名条目时保留原内容。
 5. 同一 machine 内切换 space、会话或终端后，目录、展开状态、选择、滚动位置和未确认表单保持原样；切换 machine 后显示对应文件树，切回恢复位置；操作在所属机器执行。
 6. 异步分支加载、长树滚动、窄面板、拖动取消和键盘交互无运行错误；需要更新预览时从隔离 Herdr 窗口获取真实截图。
+7. Coffre 的三个入口在同一宽度下互斥切换。再次点击当前入口或点击系统状态的关闭按钮可以收起侧栏。来回切换 space 后，分别恢复上次的活动面板或收起状态。
+8. Windows 原生测试覆盖 PowerShell 采集和文件操作。窗口内确认 Windows 路径、隐藏文件及原生 Windows 和 WSL 的机器选择。

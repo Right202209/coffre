@@ -2,8 +2,9 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { hc, theme, layout, run, props, focused, spaces, machines, panes, shared, setShared, nextCommand, settings, checking, window, closeOverlay } from "herdr";
 import { collect } from "./collectors.js";
+import { nativeWindows } from "./core-exec.js";
 import { Coordinator } from "./coordinator.js";
-import { currentTarget, panelVisible, findNode } from "./context.js";
+import { currentTarget, panelVisible, findNode, findSharedPanel } from "./context.js";
 import { Graphics } from "./graphics.js";
 import { overview } from "./ui.js";
 import { translations } from "./i18n.js";
@@ -74,9 +75,10 @@ export default class SystemStatus extends View {
     }
     this.coordinator.expire(now);
     const token = visible ? this.coordinator.claim(now, retry) : null;
+    const windows = token && nativeWindows(token.machine, window(), settings());
     if (token && visible) cx.spawn(async cx => {
       try {
-        const sample = await collect(hc, token.machine, token.first);
+        const sample = await collect(hc, token.machine, token.first, Date.now, windows);
         if (this.coordinator.success(token, sample, Date.now()) && !this.closed) cx.notify();
       } catch (error) {
         this.coordinator.failure(token, String(error?.message ?? error).slice(0, 200), Date.now());
@@ -118,15 +120,27 @@ export default class SystemStatus extends View {
     this.tick(cx); cx.notify();
   }
   togglePanel() {
+    const tree = layout();
+    const sharedPanel = findSharedPanel(tree, this.options.node);
+    if (sharedPanel) {
+      const { panel, stack, child } = sharedPanel;
+      if (panelVisible(tree, { node: child.id }, [], null)) {
+        run("layout.hide", { id: panel.id });
+      } else {
+        run("layout.select", { stack: stack.id, child: child.id });
+        run("layout.show", { id: panel.id });
+      }
+      return;
+    }
     const targetId = this.options.node ?? "system-status-panel";
-    if (findNode(layout(), targetId)) run("layout.toggle", { id: targetId });
+    if (findNode(tree, targetId)) run("layout.toggle", { id: targetId });
     else run("mod.open", { name: "system-status" });
   }
   renderLauncher(t, l) {
-    const targetId = this.options.node ?? "system-status-panel";
-    const targetNode = findNode(layout(), targetId);
-    const active = Boolean(targetNode && !targetNode.hidden);
-    const sidebarPx = findNode(layout(), "sidebar")?.size?.px;
+    const tree = layout();
+    const targetId = findSharedPanel(tree, this.options.node)?.child.id ?? this.options.node ?? "system-status-panel";
+    const active = panelVisible(tree, { node: targetId }, [], null);
+    const sidebarPx = findNode(tree, "sidebar")?.size?.px;
     if (typeof sidebarPx === "number" && sidebarPx !== this.lastSidebarPx) {
       this.lastSidebarPx = sidebarPx;
       this.launcherWidth = sidebarPx;
@@ -190,7 +204,8 @@ export default class SystemStatus extends View {
     const { target, visible, key } = this.context();
     const bare = this.options.bare === true;
     const overlay = typeof this.options.overlay === "string" ? this.options.overlay : null;
-    const hideId = this.options.hideNode ?? this.options.node;
+    const sharedPanel = overlay || this.options.pane ? null : findSharedPanel(layout(), this.options.node);
+    const hideId = this.options.hideNode ?? sharedPanel?.panel.id ?? this.options.node;
     // Herdr re-renders on focus/layout changes. Switch subscriptions immediately,
     // including while another machine's collection is still in flight.
     if (!checking() && key !== this.lastContext) this.tick(cx);

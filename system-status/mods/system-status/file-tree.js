@@ -1,7 +1,8 @@
-import { joinPath, parentPath } from "./files.js";
+import { joinPath, parentPath, rootPath } from "./files.js";
 
 export const TREE_LIMIT = 5000;
 export const TREE_DEPTH = 32;
+export const operableEntry = entry => Boolean(entry && !entry.root && !entry.readOnly && entry.kind !== "o");
 
 // Paths identify the visible directory entries, including entries reached
 // through symlinks. Canonical paths are used only to detect ancestor cycles.
@@ -21,7 +22,7 @@ export class FileTree {
   }
   setChildren(path, result) {
     let ancestor = parentPath(path), cycle = result.path === this.path;
-    while (!cycle && ancestor !== this.path && ancestor !== "/") {
+    while (!cycle && ancestor !== this.path && ancestor !== rootPath(ancestor)) {
       cycle = this.branches.get(ancestor)?.canonical === result.path;
       ancestor = parentPath(ancestor);
     }
@@ -34,7 +35,7 @@ export class FileTree {
     const visit = (entries, depth) => {
       for (const entry of entries) {
         if (rows.length >= TREE_LIMIT) break;
-        if (!showHidden && entry.name.startsWith(".")) continue;
+        if (!showHidden && (entry.hidden ?? entry.name.startsWith("."))) continue;
         const expanded = entry.directory && this.expanded.has(entry.path);
         rows.push({ ...entry, depth, expanded });
         if (!expanded) continue;
@@ -56,7 +57,7 @@ export class FileTree {
   }
   canMove(source, destination) {
     const entry = this.entry(source), target = this.entry(destination);
-    return Boolean(entry && !entry.root && entry.kind !== "o" && target?.directory
+    return Boolean(operableEntry(entry) && target?.directory
       && source !== destination && parentPath(source) !== destination
       && (!entry.directory || !destination.startsWith(`${source}/`)));
   }

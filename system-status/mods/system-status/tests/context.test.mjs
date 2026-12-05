@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { currentTarget, findNode, panelVisible } from "../context.js";
+import { currentTarget, findNode, findSharedPanel, panelVisible } from "../context.js";
 
 const sheetLayout = (panelHidden = false, stackActive = "files") => ({
   id: "root",
@@ -49,6 +49,28 @@ test("findNode locates nested layout nodes by id", () => {
   const tree = sheetLayout();
   assert.equal(findNode(tree, "system-status-panel")?.type, "column");
   assert.equal(findNode(tree, "missing"), null);
+});
+
+test("the shared panel resolves its System Status child without selecting a standalone copy", () => {
+  const tree = sheetLayout(true);
+  const panel = findNode(tree, "panel");
+  const stack = findNode(tree, "panel-body");
+  const child = findNode(tree, "status-stack");
+  assert.deepEqual(findSharedPanel(tree), { panel, stack, child });
+  assert.deepEqual(findSharedPanel(tree, child.id), { panel, stack, child });
+  assert.equal(findSharedPanel(tree, "system-status-panel"), null);
+  panel.children = [];
+  assert.equal(findSharedPanel(tree), null);
+});
+
+test("a visible launcher does not expose an inactive System Status panel", () => {
+  const tree = sheetLayout(true);
+  tree.children.push({ id: "system-launcher", type: "block", content: { mod: "system-status", props: { launcher: true } } });
+  assert.equal(panelVisible(tree, {}, [], null), false);
+  findNode(tree, "panel-body").active = "status-stack";
+  assert.equal(panelVisible(tree, {}, [], null), true);
+  findNode(tree, "panel").hidden = true;
+  assert.equal(panelVisible(tree, {}, [], null), false);
 });
 
 test("panelVisible respects wrapper column visibility, stack active child, overlay, and window visibility", () => {

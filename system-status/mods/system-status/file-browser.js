@@ -1,20 +1,26 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { hc, shared, setShared } from "herdr";
-import { listFiles, operateFile, parentPath, browsePath } from "./files.js";
+import { hc, settings, shared, setShared, window } from "herdr";
+import { listFiles, operateFile, parentPath, browsePath, isWindowsPath, rootPath } from "./files.js";
+import { nativeWindows } from "./core-exec.js";
 import { translations } from "./i18n.js";
-import { FileTree, TREE_DEPTH } from "./file-tree.js";
+import { FileTree, TREE_DEPTH, operableEntry } from "./file-tree.js";
 import { faded } from "./ui.js";
 import { ROW, PAD, unzoom, displayPath, shortcut, banner, treeHeader, treeRow, contextMenu } from "./file-view.js";
 
 const BROWSER_STATE = "system-status.files.browser";
-const browserKey = machine => machine == null ? BROWSER_STATE : `${BROWSER_STATE}.machine:${JSON.stringify(machine)}`;
-const browsingFields = ["startPath", "path", "entries", "tree", "selected", "showHidden", "scrollOffset", "error", "notice", "limited", "loaded"];
+const localWindows = machine => nativeWindows(machine, window(), settings());
+const browserKey = machine => machine == null ? localWindows(machine) ? `${BROWSER_STATE}.windows` : BROWSER_STATE
+  : `${BROWSER_STATE}.machine:${JSON.stringify(machine)}`;
+const browsingFields = ["startPath", "path", "entries", "tree", "selected", "showHidden", "scrollOffset", "error", "notice", "limited", "loaded", "windows"];
 
 function initialState(machine) {
   const saved = shared(browserKey(machine));
+  const windows = localWindows(machine) || isWindowsPath(saved?.path);
   return {
-    startPath: typeof saved?.path === "string" && saved.path.startsWith("/") && !saved.path.includes("\0") ? saved.path : "~",
+    startPath: typeof saved?.path === "string" && !saved.path.includes("\0")
+      && (windows ? isWindowsPath(saved.path) : saved.path.startsWith("/")) ? saved.path : "~",
+    windows,
     path: "", entries: [], tree: new FileTree(), selected: null, showHidden: saved?.showHidden === true,
     scrollOffset: 0, error: "", notice: "", limited: false, loaded: false,
   };
@@ -91,17 +97,18 @@ export class FileBrowser {
     // A failed navigation keeps the old tree. Let its interrupted expansions
     // retry under the new generation instead of leaving permanent spinners.
     this.invalidateReads();
-    const generation = this.generation, machine = this.machine;
+    const generation = this.generation, machine = this.machine, windows = this.windows;
     this.loading = true; this.error = ""; this.operation = null;
     this.menu = this.press = this.dropTarget = null;
     if (!keepNotice) this.notice = "";
     cx.spawn(async cx => {
       try {
-        const result = await listFiles(hc, machine, path);
+        const result = await listFiles(hc, machine, path, windows);
         if (!this.valid(generation)) return;
         const changed = this.path !== result.path;
         this.tree.reset(result);
-        this.path = result.path; this.entries = result.entries; this.limited = result.limited;
+        this.path = result.path; this.windows = isWindowsPath(result.path);
+        this.entries = result.entries; this.limited = result.limited;
         this.pathInput.set_value(result.path);
         if (changed || !this.currentEntry()) this.selected = null;
         if (changed) this.scrollOffset = 0;
@@ -122,12 +129,12 @@ export class FileBrowser {
     for (const row of this.visibleEntries()) {
       if (this.branchRequests.size >= 3) break;
       if (!row.expanded || row.depth >= TREE_DEPTH || this.tree.branches.has(row.path)) continue;
-      const token = {}, generation = this.generation, machine = this.machine;
+      const token = {}, generation = this.generation, machine = this.machine, windows = this.windows;
       this.branchRequests.add(token);
       this.tree.branches.set(row.path, { entries: [], loading: true });
       cx.spawn(async cx => {
         try {
-          const result = await listFiles(hc, machine, row.path);
+          const result = await listFiles(hc, machine, row.path, windows);
           if (this.valid(generation)) this.tree.setChildren(row.path, result);
         } catch (error) {
           if (this.valid(generation)) this.tree.branches.set(row.path, { entries: [], error: error?.code || "exec-failed" });
@@ -153,18 +160,20 @@ export class FileBrowser {
   }
   navigate(value, cx) {
     if (!this.available() || this.working || this.loading) return;
-    try { this.load(browsePath(value, this.path || "/"), cx); }
+    try { this.load(browsePath(value, this.path || (this.windows ? "" : "/"), this.windows), cx); }
     catch (error) { this.error = this.failure(error); }
     cx.notify();
   }
   refresh(cx) { this.load(this.path || this.pathInput.value() || "~", cx); cx.notify(); }
   copyPath(cx) {
     if (!this.available() || !(this.selected || this.path)) return;
-    cx.write_to_clipboard(this.selected || this.path); this.notice = this.l.copiedPath; cx.notify();
+    const path = this.selected || this.path;
+    cx.write_to_clipboard(this.windows ? path.replaceAll("/", "\\") : path);
+    this.notice = this.l.copiedPath; cx.notify();
   }
   begin(action, cx) {
     const entry = this.currentEntry();
-    if (!entry || entry.root || entry.kind === "o" || !this.available() || this.loading || this.working) return;
+    if (!operableEntry(entry) || !this.available() || this.loading || this.working) return;
     this.menu = this.press = this.dropTarget = null;
     this.operation = { action, source: entry.path, base: parentPath(entry.path), root: this.path, machine: this.machine };
     this.destinationInput.set_value(entry.path);
@@ -182,12 +191,12 @@ export class FileBrowser {
     if (!operation || this.working || !this.available() || operation.machine !== this.machine || this.jobs.has(this.machine)) return;
     const destination = this.destinationInput.value();
     if (!destination || destination.includes("\0")) { this.error = this.l.fileErrors["invalid-path"]; cx.notify(); return; }
-    const machine = this.machine;
+    const machine = this.machine, windows = this.windows;
     this.jobs.set(machine, operation);
     this.working = true; this.error = ""; this.notice = ""; cx.notify();
     cx.spawn(async cx => {
       try {
-        const result = await operateFile(hc, machine, operation.action, operation.source, destination, operation.base);
+        const result = await operateFile(hc, machine, operation.action, operation.source, destination, operation.base, windows);
         if (this.closed) return;
         const state = machine === this.machine ? this : this.states.get(machine);
         state.selected = null; state.loaded = false; state.error = "";
@@ -216,7 +225,7 @@ export class FileBrowser {
     if (!this.available() || this.loading || this.working || this.operation) return;
     this.menu = null; this.selected = path; this.listFocus.focus();
     const entry = this.tree.entry(path);
-    this.press = entry && !entry.root && entry.kind !== "o"
+    this.press = operableEntry(entry)
       ? { source: path, x: event.position.x, y: event.position.y, generation: this.generation, dragging: false } : null;
     this.dropTarget = null; cx.notify();
   }
@@ -260,7 +269,7 @@ export class FileBrowser {
       { label: l.copyPath, action: "path", shortcut: shortcut("mod", "C"), group: 0 },
       ...(entry.directory && !entry.root ? [{ label: this.tree.expanded.has(entry.path) ? l.collapseFolder : l.expandFolder,
         action: "toggle", shortcut: "Enter", group: 1 }, { label: l.openFolder, action: "open", group: 1 }] : []),
-      ...(!entry.root && entry.kind !== "o" ? [{ label: l.copyFile, action: "cp", group: 2 },
+      ...(operableEntry(entry) ? [{ label: l.copyFile, action: "cp", group: 2 },
         { label: l.moveFile, action: "mv", shortcut: "F2", group: 2 }] : []),
       { label: l.refresh, action: "refresh", shortcut: "R", group: 3 },
     ];
@@ -385,7 +394,7 @@ export class FileBrowser {
   }
   render(t, width) {
     const l = this.l, ready = this.available(), enabled = ready && !this.loading && !this.working;
-    const entry = this.currentEntry(), movable = enabled && Boolean(entry) && !entry.root && entry.kind !== "o";
+    const entry = this.currentEntry(), movable = enabled && operableEntry(entry);
     // At the minimum panel width the toolbar still fits on one line.
     const tool = (icon, pressed = false) => ({ icon, pressed, compact: width < 260 });
     const body = v_flex().id("files-panel").relative().role("tab_panel").accessibility_label(l.files)
@@ -400,7 +409,7 @@ export class FileBrowser {
       .child(this.button("go", l.go, enabled, cx => this.navigate(this.pathInput.value(), cx), t)));
     if (!ready) body.child(banner(this.connectionStatus(), t.muted, "status", t));
     body.child(h_flex().gap(width < 260 ? 0 : 2).min_w(0).items_center().flex_wrap()
-      .child(this.button("up", l.up, enabled && Boolean(this.path) && this.path !== "/", cx => this.navigate(parentPath(this.path), cx), t, tool("arrow-up")))
+      .child(this.button("up", l.up, enabled && Boolean(this.path) && this.path !== rootPath(this.path), cx => this.navigate(parentPath(this.path), cx), t, tool("arrow-up")))
       .child(this.button("home", l.home, enabled, cx => this.navigate("~", cx), t, tool("home")))
       .child(this.button("root", l.rootDirectory, enabled, cx => this.navigate("/", cx), t, tool("root")))
       .child(this.button("hidden", this.showHidden ? l.hideHidden : l.showHidden, enabled, cx => {

@@ -1,5 +1,7 @@
 import { parsePacket, MAX_OUTPUT } from "./protocol.js";
 import { deriveSample } from "./metrics.js";
+import { powershell, shellMissing } from "./core-exec.js";
+import { deriveWindowsSample, WINDOWS_STATUS_SCRIPT } from "./windows-metrics.js";
 // Fixed scripts; no cwd, machine name or process name is interpolated into a shell.
 const envelope = `export LC_ALL=C
 emit() { printf '%s ' "$1"; head -c 65536 | od -An -v -tx1 | tr -d ' \\n'; printf '\\n'; }
@@ -52,8 +54,13 @@ printf 'END\\n'; } | head -c 1048576`;
 export function execArguments(machine, script) {
   return ["exec", "--json", "--timeout", "10", ...(machine == null ? [] : ["--on", machine]), "--", "sh", "-c", script];
 }
-async function command(hc, machine, script) {
-  const r = await hc(execArguments(machine, script));
+async function command(hc, args) {
+  const r = await hc(args);
+  if (args[args.indexOf("--") + 1] === "sh" && (shellMissing(r.stdout) || shellMissing(r.stderr))) {
+    const error = new Error("System shell unavailable");
+    error.shellMissing = true;
+    throw error;
+  }
   if (r.code !== 0) throw new Error(`Remote exec failed (${r.code})`);
   if (r.stdout.length > Math.ceil(MAX_OUTPUT * 4 / 3) + 4096) throw new Error("Status output exceeds 1 MiB");
   let value;
@@ -81,14 +88,25 @@ export function decodeOutput(encoded) {
   if (output.length > MAX_OUTPUT) throw new Error("Status output exceeds 1 MiB");
   return output;
 }
-export async function collect(hc, machine, first, now = Date.now) {
+export async function collect(hc, machine, first, now = Date.now, windows = false) {
   const started = now();
-  const readings = await Promise.allSettled([command(hc, machine, SYSTEM_SCRIPT), command(hc, machine, DISK_SCRIPT)]);
-  if (readings[0].status === "rejected") throw readings[0].reason;
-  const sections = { ...readings[0].value };
-  if (readings[1].status === "fulfilled" && readings[1].value.platform === sections.platform
-    && readings[1].value.boot === sections.boot) sections.disk = readings[1].value.disk;
-  const sample = deriveSample(sections, now(), now() - started, first);
+  let sample;
+  if (!windows) {
+    const [system, disk] = await Promise.allSettled([command(hc, execArguments(machine, SYSTEM_SCRIPT)),
+      command(hc, execArguments(machine, DISK_SCRIPT))]);
+    if (system.status === "fulfilled") {
+      const sections = { ...system.value };
+      if (disk.status === "fulfilled" && disk.value.platform === sections.platform && disk.value.boot === sections.boot)
+        sections.disk = disk.value.disk;
+      sample = deriveSample(sections, now(), now() - started, first);
+    } else if (machine == null || !system.reason?.shellMissing) throw system.reason;
+  }
+  if (!sample) {
+    const routing = machine == null ? [] : ["--on", machine];
+    const sections = await command(hc, ["exec", "--json", "--timeout", "10", ...routing, "--", ...powershell(WINDOWS_STATUS_SCRIPT)]);
+    if (sections.platform !== "Windows" || !sections.windows) throw new Error("Invalid Windows status response");
+    sample = deriveWindowsSample(sections.windows, now(), now() - started, first);
+  }
   if (!sample.unsupported && !sample.disk) sample.diskError = true;
   return sample;
 }

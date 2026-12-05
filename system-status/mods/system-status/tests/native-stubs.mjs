@@ -2,7 +2,7 @@
 export const host = { calls: [], spaces: [], saved: {}, handler: null, zoom: 1, platform: "linux" };
 export const hc = args => { host.calls.push(args); return host.handler(args); };
 export const spaces = () => host.spaces;
-export const settings = () => ({ zoom: host.zoom });
+export const settings = () => ({ zoom: host.zoom, wsl: host.wsl });
 export const window = () => ({ platform: host.platform });
 export const shared = key => host.saved[key];
 export const setShared = (key, value) => { host.saved[key] = value; };

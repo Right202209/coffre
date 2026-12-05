@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { listFiles, operateFile, parseFilePacket, browsePath, parentPath, FILE_LIMIT, FILE_LIST_SCRIPT } from "../files.js";
 
 const execute = promisify(execFile);
+const posixTest = process.platform === "win32" ? test.skip : test;
 // Exercise the actual scripts through the same JSON/base64 envelope as hc.
 async function localHc(args) {
   const [program, ...argv] = args.slice(args.indexOf("--") + 1);
@@ -21,7 +22,7 @@ async function fixture(t) {
 }
 const rejectsCode = (promise, code) => assert.rejects(promise, error => error.code === code);
 
-test("listing preserves unusual filenames, dotfiles and symlinks, with directories first", async t => {
+posixTest("listing preserves unusual filenames, dotfiles and symlinks, with directories first", async t => {
   const path = await fixture(t);
   const names = ["中文 文件.txt", "quote'\";$(touch injected)`x`", "line\nbreak\t.txt", "-n", ".hidden"];
   for (const name of names) await writeFile(join(path, name), "data");
@@ -39,7 +40,7 @@ test("listing preserves unusual filenames, dotfiles and symlinks, with directori
   assert.equal((await readdir(path)).includes("injected"), false);
 });
 
-test("listing handles empty, missing and newline-terminated directory paths", async t => {
+posixTest("listing handles empty, missing and newline-terminated directory paths", async t => {
   const path = await fixture(t), unusual = join(path, "directory\n");
   await mkdir(unusual);
   const result = await listFiles(localHc, null, unusual);
@@ -48,7 +49,7 @@ test("listing handles empty, missing and newline-terminated directory paths", as
   await rejectsCode(listFiles(localHc, null, join(path, "missing")), "cannot-open");
 });
 
-test("copy and move support literal punctuation, relative destinations and directory targets", async t => {
+posixTest("copy and move support literal punctuation, relative destinations and directory targets", async t => {
   const path = await fixture(t), name = "中文 ' \" ;$(touch sentinel)\n.txt", source = join(path, name);
   await writeFile(source, "payload");
   await mkdir(join(path, "target"));
@@ -60,7 +61,7 @@ test("copy and move support literal punctuation, relative destinations and direc
   assert.equal((await readdir(path)).includes("sentinel"), false);
 });
 
-test("recursive copies preserve hidden children and symlinks, and moves rename directories", async t => {
+posixTest("recursive copies preserve hidden children and symlinks, and moves rename directories", async t => {
   const path = await fixture(t), source = join(path, "tree");
   await mkdir(join(source, "child"), { recursive: true });
   await writeFile(join(source, ".hidden"), "hidden");
@@ -73,7 +74,7 @@ test("recursive copies preserve hidden children and symlinks, and moves rename d
   assert.equal(await readFile(join(path, "renamed", "child", "data"), "utf8"), "content");
 });
 
-test("cp and mv refuse existing files, directory children and dangling symlink targets", async t => {
+posixTest("cp and mv refuse existing files, directory children and dangling symlink targets", async t => {
   const path = await fixture(t), source = join(path, "source");
   await writeFile(source, "new");
   await writeFile(join(path, "existing"), "keep");
@@ -90,7 +91,7 @@ test("cp and mv refuse existing files, directory children and dangling symlink t
   assert.equal(await readFile(join(path, "container", "source"), "utf8"), "nested");
 });
 
-test("directories cannot be copied into themselves, including through an alias", async t => {
+posixTest("directories cannot be copied into themselves, including through an alias", async t => {
   const path = await fixture(t), source = join(path, "source");
   await mkdir(join(source, "child"), { recursive: true });
   await symlink(source, join(path, "alias"));
@@ -101,7 +102,7 @@ test("directories cannot be copied into themselves, including through an alias",
   }
 });
 
-test("copying a directory symlink preserves the link rather than traversing it", async t => {
+posixTest("copying a directory symlink preserves the link rather than traversing it", async t => {
   const path = await fixture(t);
   await mkdir(join(path, "tree"));
   await symlink("tree", join(path, "link"));
@@ -109,7 +110,7 @@ test("copying a directory symlink preserves the link rather than traversing it",
   assert.equal(await readlink(join(path, "link-copy")), "tree");
 });
 
-test("invalid paths/actions and missing sources fail before modifying files", async t => {
+posixTest("invalid paths/actions and missing sources fail before modifying files", async t => {
   const path = await fixture(t), source = join(path, "source");
   await writeFile(source, "keep");
   await rejectsCode(operateFile(localHc, null, "rm", source, "dest", path), "invalid-action");
@@ -120,7 +121,7 @@ test("invalid paths/actions and missing sources fail before modifying files", as
   assert.equal(await readFile(source, "utf8"), "keep");
 });
 
-test("output limits are explicit instead of silently dropping files", async t => {
+posixTest("output limits are explicit instead of silently dropping files", async t => {
   const path = await fixture(t);
   // Lower only the test script's cap to exercise the actual limit branch quickly.
   for (const name of ["a", "b", "c"]) await writeFile(join(path, name), "");

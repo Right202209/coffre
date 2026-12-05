@@ -56,6 +56,7 @@ function resourceRow(id, label, value, pct, t, reducedMotion, tooltip) {
 
 export function overview(sample, _history, t, assets, l, reducedMotion, width = 344) {
   const s = sample, cpu = s.cpu, mem = s.memory, disk = s.disk, net = s.network;
+  const windows = s.platform === "Windows";
   const rate = net?.rx == null ? null : net.rx + net.tx;
   const memoryDetail = mem?.used != null ? `${formatBytes(mem.used)} / ${formatBytes(mem.total)}` : `${l.total} ${formatBytes(mem?.total)}`;
   const diskDetail = disk ? `${formatBytes(disk.used)} / ${formatBytes(disk.total)}${s.diskStale ? ` · ${l.cached}` : ""}` : l.unavailableMetric;
@@ -74,11 +75,11 @@ export function overview(sample, _history, t, assets, l, reducedMotion, width = 
     .when(s.platform === "Darwin", e => e.child(text(l.macMemory, t.muted, 10).tooltip(l.macMemory)))
     .when(s.diskStale, e => e.child(text(l.diskError, t.muted, 10).tooltip(l.diskError)))
     .child(h_flex().gap(8).min_w(0)
-      .child(pill(l.load, valid(s.load) ? s.load.toFixed(2) : "--", t))
+      .when(!windows, e => e.child(pill(l.load, valid(s.load) ? s.load.toFixed(2) : "--", t)))
       .child(pill(l.uptime, formatUptime(s.uptime), t)))
     .child(h_flex().gap(8).min_w(0).child(pill(l.os, s.os ?? "--", t)).child(pill(l.kernel, s.kernel ?? "--", t)))
     .child(h_flex().gap(8).min_w(0)
-      .child(pill(l.swap, mem?.swapUsed == null ? "--" : `${formatBytes(mem.swapUsed)} / ${formatBytes(mem.swapTotal)}`, t))
+      .child(pill(windows ? l.pageFile : l.swap, mem?.swapUsed == null ? "--" : `${formatBytes(mem.swapUsed)} / ${formatBytes(mem.swapTotal)}`, t))
       .child(pill(l.response, valid(s.responseMs) ? `${Math.round(s.responseMs)} ms` : "--", t, l.responseNote)))
     .child(section(l.cores, valid(s.load) && cpu.count > 0 ? `${l.perCore} ${(s.load / cpu.count).toFixed(2)}` : "", cpu.cores.slice(0, 12).map(c =>
       resourceRow(`core-${c.name}`, c.name, percentage(c.percent), c.percent, t, reducedMotion)), t))
