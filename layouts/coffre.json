@@ -243,7 +243,7 @@
       ]
     }
   },
-  "preview": "mods/sheet-tabs/preview.svg",
+  "preview": "mods/coffre-tabs/preview.svg",
   "titlebar": "none",
   "traffic_lights": [
     12,
@@ -346,21 +346,6 @@
           }
         },
         {
-          "id": "system-status-launcher",
-          "type": "block",
-          "size": {
-            "px": 28
-          },
-          "content": {
-            "mod": "system-status",
-            "props": {
-              "launcher": true,
-              "node": "system-status-panel",
-              "language": "zh"
-            }
-          }
-        },
-        {
           "id": "sidebar-footer",
           "type": "block",
           "size": {
@@ -388,7 +373,11 @@
           },
           "window_drag": true,
           "content": {
-            "mod": "sheet-tabs"
+            "mod": "coffre-tabs",
+            "props": {
+              "systemNode": "system-status-panel",
+              "language": "zh"
+            }
           }
         },
         {

@@ -29,4 +29,18 @@ for mod_dir in "${mod_dirs[@]}"; do
     failed=1
   fi
 done
+
+for mod_json in "$repo_dir"/layouts/*/mod.json; do
+  mod_dir=$(dirname -- "$mod_json")
+  for required in "$mod_dir/main.js" "$mod_dir/mod.json"; do
+    if [[ ! -s "$required" ]]; then
+      printf 'Missing or empty layout mod file: %s\n' "$required" >&2
+      failed=1
+    fi
+  done
+  printf '\nChecking %s\n' "${mod_dir#"$repo_dir/"}"
+  if ! herdr-app check "$mod_dir"; then
+    failed=1
+  fi
+done
 exit "$failed"
