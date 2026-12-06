@@ -1,0 +1,23 @@
+{
+  "place": "none",
+  "title": "Settings",
+  "focusable": true,
+  "overlay": {
+    "kind": "dialog",
+    "width": 900,
+    "height": 620
+  },
+  "palette": [
+    {
+      "title": "Settings (Coffre)",
+      "command": "mod.open",
+      "args": { "name": "coffre-settings" },
+      "words": "settings preferences agents look machines alerts updates privacy"
+    },
+    {
+      "title": "Settings: Agents",
+      "command": "coffre-settings.agents",
+      "words": "settings agents launch arguments profiles start an agent"
+    }
+  ]
+}

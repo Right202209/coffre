@@ -313,9 +313,9 @@
             "px": 32
           },
           "content": {
-            "mod": "sheet-side",
+            "mod": "coffre-settings",
             "props": {
-              "part": "foot"
+              "view": "sidebar"
             }
           }
         }

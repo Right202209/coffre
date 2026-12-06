@@ -19,6 +19,7 @@ export class AgentSettings {
     this.drag = null;
     this.dragClick = false;
     this.compact = false;
+    this.modName = options.modName || "agent-profiles";
   }
 
   load(cx) {
@@ -315,7 +316,7 @@ export class AgentSettings {
       .text_color(t.dim).cursor_grab().hover(s => s.text_color(t.foreground))
       .on_mouse_down("left", (e, cx) => this.beginDrag(id, e, cx, true))
       .on_click((_e, cx) => cx.stop_propagation())
-      .child(svg("mods/agent-profiles/grip.svg").size(12));
+      .child(svg(`mods/${this.modName}/grip.svg`).size(12));
     return h_flex().id(rowId(agent.key, profile.id)).w_full().h(46).px(7).gap(6).flex_none().items_center().relative().rounded(7)
       .bg(selected ? t.raised : t.popover).border_1().border_color(selected || profile.focus.is_focused() ? t.input : "#00000000")
       .cursor_pointer().hover(s => s.bg(t.hover)).track_focus(profile.focus).tab_index(0)
@@ -368,7 +369,7 @@ export class AgentSettings {
       .child(h_flex().gap(8).items_center().min_w(0)
         .when(Boolean(icon), el => el.child(icon))
         .child(div().flex_1().min_w(0).truncate().text_size(18).font_semibold().child(isDefault ? item.name : profile.nameInput.value().trim() || "New profile")))
-      .child(div().pt(4).text_size(12.5).text_color(t.muted).child(isDefault ? "Default launch arguments" : `Profile for ${item.name}`))
+      .child(div().pt(4).text_size(12.5).text_color(t.muted).child(isDefault ? "Default launch arguments · used by New tab → Start an agent" : `Profile for ${item.name}`))
       .when(!item.installed, el => el.child(div().pt(8).text_size(12).text_color(t.muted).child("Not available on this device")))
       .when(!isDefault, el => el.child(label("Profile name"))
         .child(inputStyle(Input.new(profile.nameInput).id(`profile-name-${profile.id}`).h(36), profile.nameFocused, profile.nameError)))
@@ -425,7 +426,7 @@ export class AgentSettings {
       .child(h_flex().min_w(0).gap(8).items_center()
         .child(div().flex_1().text_size(20).font_semibold().child("Agents"))
         .when(Boolean(toolbar), el => el.child(toolbar)))
-      .child(div().pt(8).pb(16).text_size(13).line_height("19px").text_color(t.muted).child("Manage launch arguments and saved profiles."));
+      .child(div().pt(8).pb(16).text_size(13).line_height("19px").text_color(t.muted).child("Manage default Start an agent arguments (programs.json) and saved profiles."));
     if (this.loading) return body.child(div().py(20).text_size(13).text_color(t.muted).child("Loading agents…"));
     if (this.error) return body.child(div().py(16).text_size(13).text_color(t.blocked).child(this.error))
       .child(this.button(t, "agent-settings-retry", "Retry", true, cx => this.load(cx), this.retryFocus));

@@ -241,3 +241,10 @@ test("availability checks and ordering use the device passed from the launcher",
   const editor = await load(f, { machine: null });
   assert.equal(on, null); assert.equal(editor.entries()[0].agent.key, "codex");
 });
+
+test("custom modName updates grip asset path for embedded Settings mods", async () => {
+  const f = fixture({ profiles: sampleProfiles() });
+  const editor = await load(f, { modName: "coffre-settings" });
+  const grip = findElement(editor.render(runtime.theme()), "settings-grip-" + entryId("claude", "default"));
+  assert.equal(grip.nodes[0].state, "mods/coffre-settings/grip.svg");
+});
