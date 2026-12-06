@@ -72,11 +72,21 @@ export class Cancelled extends Error {
   }
 }
 
-function expandUser(value) {
+function expandUser(value, platform = process.platform) {
   if (!value) return value;
   if (value === "~") return os.homedir();
-  if (value.startsWith("~/")) return path.join(os.homedir(), value.slice(2));
+  if (value.startsWith("~/") || (platform === "win32" && value.startsWith("~\\"))) {
+    return path.join(os.homedir(), value.slice(2));
+  }
   return value;
+}
+
+function normalizeLocalPath(value, platform = process.platform) {
+  const expanded = expandUser(value, platform);
+  if (platform === "win32" && /^[A-Za-z]:$/.test(expanded)) {
+    return `${expanded}\\`;
+  }
+  return expanded;
 }
 
 export function checkedConnection(value) {
@@ -100,45 +110,50 @@ export function checkedConnection(value) {
   return { target, user, port, key };
 }
 
-export function privateDir(dirPath) {
+export function privateDir(dirPath, platform = process.platform) {
   fs.mkdirSync(dirPath, { recursive: true, mode: 0o700 });
   const st = fs.lstatSync(dirPath);
-  if (st.isSymbolicLink() || st.uid !== process.getuid()) {
+  if (st.isSymbolicLink() || (platform !== "win32" && typeof process.getuid === "function" && st.uid !== process.getuid())) {
     throw new Error("SFTP 状态目录不属于当前用户");
   }
-  fs.chmodSync(dirPath, 0o700);
+  if (platform !== "win32") {
+    fs.chmodSync(dirPath, 0o700);
+  }
   return dirPath;
 }
 
-export function sshArgs(connection, state, interactive = false) {
+export function sshArgs(connection, state, interactive = false, platform = process.platform) {
   const c = checkedConnection(connection);
-  // Short paths also work under OpenSSH's Unix socket length limit.
-  const sockets = privateDir(path.join(os.tmpdir(), `herdr-sftp-${process.getuid()}`));
-  const sortedConn = { key: c.key, port: c.port, target: c.target, user: c.user };
-  const identity = JSON.stringify([fs.realpathSync(state), sortedConn]);
-  const control = path.join(sockets, crypto.createHash("sha256").update(identity).digest("hex").slice(0, 24));
   const args = [
     "ssh", "-T",
     "-o", "ConnectTimeout=8",
     "-o", "ServerAliveInterval=5",
     "-o", "ServerAliveCountMax=2",
-    "-o", `ControlPath=${control}`,
     "-o", `BatchMode=${interactive ? "no" : "yes"}`,
     "-o", `StrictHostKeyChecking=${interactive ? "ask" : "yes"}`,
   ];
-  if (interactive) {
-    args.push("-o", "ControlMaster=auto", "-o", "ControlPersist=600");
+  if (platform !== "win32") {
+    // Short paths also work under OpenSSH's Unix socket length limit; Windows OpenSSH has no ControlMaster.
+    const uid = typeof process.getuid === "function" ? process.getuid() : os.userInfo().username;
+    const sockets = privateDir(path.join(os.tmpdir(), `herdr-sftp-${uid}`), platform);
+    const sortedConn = { key: c.key, port: c.port, target: c.target, user: c.user };
+    const identity = JSON.stringify([fs.realpathSync(state), sortedConn]);
+    const control = path.join(sockets, crypto.createHash("sha256").update(identity).digest("hex").slice(0, 24));
+    args.push("-o", `ControlPath=${control}`);
+    if (interactive) {
+      args.push("-o", "ControlMaster=auto", "-o", "ControlPersist=600");
+    }
   }
   if (c.port) args.push("-p", c.port);
   if (c.user) args.push("-l", c.user);
-  if (c.key) args.push("-i", expandUser(c.key));
+  if (c.key) args.push("-i", expandUser(c.key, platform));
   if (!interactive) args.push("-s");
   args.push("--", c.target, interactive ? "true" : "sftp");
   return args;
 }
 
-export function validateName(name) {
-  if (typeof name !== "string" || name === "" || name === "." || name === ".." || /[\/\0\r\n]/.test(name)) {
+export function validateName(name, { allowBackslash = true } = {}) {
+  if (typeof name !== "string" || name === "" || name === "." || name === ".." || /[\/\0\r\n]/.test(name) || (!allowBackslash && name.includes("\\"))) {
     throw new Error("请输入有效的文件夹名称");
   }
   return name;
@@ -603,10 +618,18 @@ export class SftpClient {
 }
 
 export async function withSftpConnection(argv, fn) {
+  const isWin = process.platform === "win32";
   const proc = spawn(argv[0], argv.slice(1), {
     stdio: ["pipe", "pipe", "pipe"],
-    detached: true,
+    detached: !isWin,
+    windowsHide: true,
   });
+  const terminate = (signal) => {
+    try {
+      if (isWin) proc.kill(signal);
+      else process.kill(-proc.pid, signal);
+    } catch {}
+  };
   const client = new SftpClient(proc);
   try {
     await client.init();
@@ -617,9 +640,9 @@ export async function withSftpConnection(argv, fn) {
       await new Promise((resolve) => {
         let killTimer = null;
         const termTimer = setTimeout(() => {
-          try { process.kill(-proc.pid, "SIGTERM"); } catch {}
+          terminate("SIGTERM");
           killTimer = setTimeout(() => {
-            try { process.kill(-proc.pid, "SIGKILL"); } catch {}
+            terminate("SIGKILL");
             resolve();
           }, 2000);
         }, 200);
@@ -692,7 +715,7 @@ export async function listFiles(request, client = null) {
       }
     }
   } else {
-    resolvedPath = fs.realpathSync(expandUser(resolvedPath));
+    resolvedPath = fs.realpathSync(normalizeLocalPath(resolvedPath));
     const names = fs.readdirSync(resolvedPath);
     for (const name of names) {
       const fullPath = path.join(resolvedPath, name);
@@ -730,12 +753,12 @@ export async function perform(request, client = null) {
     return listFiles(request, client);
   }
   if (request.op === "mkdir") {
-    const name = validateName(request.name);
+    const name = validateName(request.name, { allowBackslash: Boolean(client) || process.platform !== "win32" });
     if (client) {
       const dir = await remotePath(client, request.path);
       await client.mkdir(path.posix.join(dir, name));
     } else {
-      fs.mkdirSync(path.join(expandUser(request.path), name));
+      fs.mkdirSync(path.join(normalizeLocalPath(request.path), name));
     }
     return { created: name };
   }
@@ -807,7 +830,11 @@ export async function transfer(request, client, progress, token) {
 
   try {
     if (upload) {
-      // Never follow a local symlink or block on a FIFO, and never overwrite an existing remote entry.
+      // Never follow a local symlink (including on Windows where O_NOFOLLOW is absent) or block on a FIFO.
+      const sourceStat = fs.lstatSync(source);
+      if (sourceStat.isSymbolicLink() || !sourceStat.isFile()) {
+        throw new Error("仅支持传输普通文件；请先进入文件夹");
+      }
       const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
       const localFd = fs.openSync(source, flags);
       let count = 0;
@@ -898,7 +925,17 @@ export async function transfer(request, client, progress, token) {
         throw new Error("源文件在传输中发生变化，请重试");
       }
       progress.check();
-      fs.linkSync(temporary, destination); // Exclusive publication on the same filesystem.
+      try {
+        fs.linkSync(temporary, destination); // Exclusive publication on the same filesystem.
+      } catch (err) {
+        if (err.code === "EPERM" || err.code === "ENOTSUP" || err.code === "EXDEV") {
+          // Filesystems without hard-link support (e.g. exFAT/FAT32 on Windows) use COPYFILE_EXCL.
+          if (fs.lstatSync(destination, { throwIfNoEntry: false })) throw existsError();
+          fs.copyFileSync(temporary, destination, fs.constants.COPYFILE_EXCL);
+        } else {
+          throw err;
+        }
+      }
       published = true;
       return { bytes: count, total, destination };
     }
@@ -959,6 +996,7 @@ export async function dispatch(state, request) {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--worker", String(state), jobId], {
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
     });
     child.unref();
     return { id: jobId };

@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const app = process.env.HERDR_APP_HOME || path.join(os.homedir(), ".config", "herdr-app");
+const app = process.env.HERDR_APP_HOME
+  || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "herdr-app");
 const status = JSON.parse(execFileSync("herdr-app", ["status"], { encoding: "utf8" }));
 const name = status.layout;
 if (["main", "terminals", "win98"].includes(name)) {

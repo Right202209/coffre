@@ -36,7 +36,7 @@ node --test system-status/mods/system-status/tests/file-browser.test.mjs
 
 Installing a mod into `${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/`:
 - Copy only `<bundle>/mods/<name>/` (never docs, screenshots, or tests), and use a real directory copy rather than a symlink across app-home boundaries (Herdr's asset loader rejects cross-directory symlinks).
-- `sftp` provides `sftp/install.sh` (copies runtime files after checking `node`) and `sftp/install-launcher.mjs` (optional personal-layout sidebar entry).
+- `sftp` provides `sftp/install.mjs` / `sftp/install.sh` (cross-platform runtime installer checking `node`) and `sftp/install-launcher.mjs` (optional personal-layout sidebar entry).
 
 ## Repository & Mod Architecture
 

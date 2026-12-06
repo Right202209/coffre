@@ -66,7 +66,7 @@
 | --- | --- | --- |
 | **Herdr CLI & App** | Mod 运行环境、`herdr-app check` 校验与 `hc` 命令 | 已安装 `herdr-app` 与 `hc` |
 | **Node.js** | 运行 SFTP 后端及全部 JavaScript 单元测试（零外部 npm 依赖） | `>= 22.15.0` |
-| **Bash** | 执行安装与仓库级校验脚本 | Linux / macOS |
+| **Bash** | 执行 `check.sh` 与快捷安装脚本（Windows 可直接运行 `node install.mjs`） | Linux / macOS / Windows |
 | **OpenSSH `sftp-server`** | 运行 SFTP 真实协议集成测试（缺少时自动跳过） | 仅 **SFTP 协议测试** 需要 |
 
 ## 快速安装
@@ -109,14 +109,14 @@ SFTP mod 提供了自动化安装脚本，会自动检查 `node` 并复制运行
 
 ```bash
 cd sftp
-./install.sh
+./install.sh        # Windows 请运行: node install.mjs
 herdr-app do mod.open --name sftp
 ```
 
 如需在个人布局的 Settings 上方添加快捷入口（28px block，自动备份原布局；若使用官方布局请先执行 `layout.clone`）：
 
 ```bash
-./install-launcher.mjs
+node install-launcher.mjs
 ```
 
 ### 方式 C：安装 系统状态（推荐加入个人布局）
@@ -189,7 +189,8 @@ coffre/ (herdr-mods)
 │   ├── preview.png
 │   ├── mods/sftp/               # GPUI 面板、模型与 Node.js SFTP 后端
 │   ├── tests/                   # Node.js 单元测试与 OpenSSH 协议测试
-│   ├── install.sh               # 一键安装 mod
+│   ├── install.sh               # Bash 入口（调用 install.mjs）
+│   ├── install.mjs              # 跨平台一键安装 mod（Linux/macOS/Windows）
 │   └── install-launcher.mjs     # 可选：插入个人布局入口
 ├── system-status/
 │   ├── README.md                # 配置项、快捷键与行为矩阵

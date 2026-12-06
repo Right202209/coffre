@@ -16,6 +16,7 @@ import {
   jobDir,
   listFiles,
   perform,
+  privateDir,
   sshArgs,
   transfer,
   validateName,
@@ -72,6 +73,19 @@ test("ssh config is preserved and host trust is strict", () => {
     const auth = sshArgs({ target: "ali" }, state, true);
     assert.ok(auth.includes("StrictHostKeyChecking=ask"));
     assert.ok(auth.includes("ControlPersist=600"));
+
+    const winArgs = sshArgs({ target: "ali", port: "2222" }, state, false, "win32");
+    assert.ok(!winArgs.some((a) => a.startsWith("ControlPath=") || a.startsWith("ControlMaster=") || a.startsWith("ControlPersist=")));
+    assert.ok(winArgs.includes("StrictHostKeyChecking=yes"));
+    assert.deepEqual(winArgs.slice(-6), ["-p", "2222", "-s", "--", "ali", "sftp"]);
+
+    const winAuth = sshArgs({ target: "ali" }, state, true, "win32");
+    assert.ok(!winAuth.some((a) => a.startsWith("ControlPath=") || a.startsWith("ControlMaster=") || a.startsWith("ControlPersist=")));
+    assert.ok(winAuth.includes("StrictHostKeyChecking=ask"));
+    assert.deepEqual(winAuth.slice(-3), ["--", "ali", "true"]);
+
+    const winDir = privateDir(path.join(state, "win-state"), "win32");
+    assert.ok(fs.existsSync(winDir));
   } finally {
     fs.rmSync(state, { recursive: true, force: true });
   }
@@ -82,6 +96,7 @@ test("job ids and directory names cannot escape", () => {
   for (const name of ["..", ".", "", "a/b", "x\x00"]) {
     assert.throws(() => validateName(name));
   }
+  assert.throws(() => validateName("sub\\dir", { allowBackslash: false }));
 });
 
 test("listing preserves unicode, spaces, symlinks, and hidden files", { skip: !SERVER && "OpenSSH sftp-server not available" }, async () => {

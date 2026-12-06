@@ -8,22 +8,30 @@
 
 ## 安装与打开
 
-需要 Linux/macOS、Node.js >= 22.15 与 OpenSSH（无需 Python）。已在 Linux 验证。远程服务器只需提供 SFTP，无需安装 Herdr。
+需要 Linux、macOS 或 Windows，以及 Node.js >= 22.15 与 OpenSSH（无需 Python）。远程服务器只需提供 SFTP，无需安装 Herdr。
 
 ```sh
 cd sftp
-./install.sh
+./install.sh        # Linux / macOS（或各平台通用：node install.mjs）
+herdr-app do mod.open --name sftp
+```
+
+Windows（PowerShell / CMD）可直接运行：
+
+```powershell
+cd sftp
+node install.mjs
 herdr-app do mod.open --name sftp
 ```
 
 以上命令从仓库根目录开始；后续安装入口和开发命令均在本包目录 `sftp/` 运行。
 
-安装器将 mod 复制到 `${HERDR_APP_HOME:-~/.config/herdr-app}/mods/sftp`（检查系统已安装 `node` 并清理旧版 `.venv`/`backend.py`），再运行 `herdr-app check`。再次运行可更新本 mod；拒绝覆盖其他来源的同名 mod。
+安装器将 mod 复制到 `${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-~/.config}/herdr-app}/mods/sftp`（检查系统已安装 `node` 并清理旧版 `.venv`/`backend.py`），再运行 `herdr-app check`。再次运行可更新本 mod；拒绝覆盖其他来源的同名 mod。
 
 在当前个人布局的 Settings 上方添加入口：
 
 ```sh
-./install-launcher.mjs
+node install-launcher.mjs
 ```
 
 入口安装器只在有 `sidebar-footer` 的个人布局插入一个 28px 的 `sftp` block，保留原文件备份。官方布局须先用 `layout.clone` 复制。没有入口时仍可通过命令打开。
@@ -32,7 +40,7 @@ herdr-app do mod.open --name sftp
 
 - **已有机器**：读取 `hc machine ls --json`，使用机器的 SSH `target`，过滤临时机器。Herdr core 离线也可以尝试独立的 SFTP 连接。
 - **自己添加**：填写 SSH 别名或 `user@host`，可设置用户名、端口、私钥路径和起始目录。留空的端口/用户尊重 `~/.ssh/config`，支持 ProxyJump 和 SSH Agent。
-- **密码、加密私钥或首次主机确认**：连接失败后点击「SSH 认证」，在原生终端回答 OpenSSH 提示，关闭认证窗口后重新连接。认证复用 10 分钟，不保存密码或私钥内容，不自动信任未知/变更的主机密钥。
+- **密码、加密私钥或首次主机确认**：连接失败后点击「SSH 认证」，在原生终端回答 OpenSSH 提示，关闭认证窗口后重新连接。Linux/macOS/WSL 下认证复用 10 分钟；Windows 原生 OpenSSH 不支持 `ControlMaster` 多路复用，主要用于主机密钥确认与 SSH Agent 解锁。不保存密码或私钥内容，不自动信任未知/变更的主机密钥。
 - **保存位置**：连接参数在 Herdr shared state 的 `sftp.connections.v1`；连接名称旁的编辑按钮可修改或移除记录。不会向 Herdr 注册新机器。
 
 ## 传输行为

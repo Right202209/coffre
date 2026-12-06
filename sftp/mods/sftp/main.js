@@ -1,7 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, home, exec, hc, theme, props, shared, setShared, closeOverlay, openOverlay, run, nextCommand, pickFolder, checking, layout, settings } from "herdr";
-import { CONNECTIONS_KEY, connectionFrom, machineConnections, joinPath, parentPath, visibleEntries, sizeLabel, makeTransfer } from "./model.js";
+import { appHome, home, exec, hc, theme, props, shared, setShared, closeOverlay, openOverlay, run, nextCommand, pickFolder, checking, layout, settings, window } from "herdr";
+import { CONNECTIONS_KEY, connectionFrom, machineConnections, joinPath, parentPath, visibleEntries, sizeLabel, makeTransfer, authCommand } from "./model.js";
 
 const icon = (name, size = 15) => svg(`mods/sftp/${name}.svg`).size(size).flex_none();
 const message = error => String(error?.message || error);
@@ -197,9 +197,9 @@ export default class Sftp extends View {
     cx.spawn(async (cx) => {
       try {
         const { argv } = await this.backend({ op: "auth", connection });
-        // All connection values remain positional argv; the shell program is fixed.
-        const script = '"$@"; result=$?; printf "\\nSSH finished (%s). Close this window and reconnect in SFTP.\\n" "$result"; read -r answer';
-        const result = await hc(["run", "--bg", "--json", "--no-parent", "--", "sh", "-c", script, "sftp-auth", ...argv]);
+        // All connection values remain positional argv; the wrapper program is fixed.
+        const cmd = authCommand(argv, window()?.platform, settings()?.wsl);
+        const result = await hc(["run", "--bg", "--json", "--no-parent", "--", ...cmd]);
         if (result.code !== 0) throw new Error(result.stderr || "无法打开认证终端");
         const address = JSON.parse(result.stdout).address;
         if (!address) throw new Error("认证终端没有返回地址");
@@ -207,7 +207,9 @@ export default class Sftp extends View {
         if (this.authTerminal) run("terminal.kill", { terminal: this.authTerminal });
         this.authTerminal = address;
         openOverlay({ kind: "dialog", width: 760, height: 360, layout: { type: "block", content: { terminal: address } } });
-        this.notice = "完成 SSH 认证后，关闭终端并点击“重新连接”。认证会复用 10 分钟。";
+        this.notice = window()?.platform === "windows" && !settings()?.wsl
+          ? "完成 SSH 认证（如主机密钥确认或 Agent 解锁）后，关闭终端并点击“重新连接”。"
+          : "完成 SSH 认证后，关闭终端并点击“重新连接”。认证会复用 10 分钟。";
       } catch (error) { this.notice = message(error); }
       this.authBusy = false;
       cx.notify();

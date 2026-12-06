@@ -98,14 +98,14 @@ herdr-app do mod.open --name agent-profiles
 
 ```bash
 cd sftp
-./install.sh
+./install.sh        # On Windows: node install.mjs
 herdr-app do mod.open --name sftp
 ```
 
 Optional: add a 28px launcher button above Settings in your personal layout (run `layout.clone` first if using an official layout):
 
 ```bash
-./install-launcher.mjs
+node install-launcher.mjs
 ```
 
 ### System status (tab-row entry on the right)
@@ -170,7 +170,8 @@ coffre/ (herdr-mods)
 │   ├── preview.png
 │   ├── mods/sftp/               # GPUI panel, model & Node.js SFTP backend
 │   ├── tests/                   # Node.js unit & OpenSSH protocol tests
-│   ├── install.sh               # Automated mod installer
+│   ├── install.sh               # Bash wrapper (invokes install.mjs)
+│   ├── install.mjs              # Cross-platform mod installer (Linux/macOS/Windows)
 │   └── install-launcher.mjs     # Optional personal layout launcher entry
 ├── system-status/
 │   ├── README.md
