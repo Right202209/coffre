@@ -8,7 +8,7 @@
 
 ## 安装与打开
 
-需要 Linux/macOS、Python 3、OpenSSH，以及 `uv` 或 Python 的 `venv` / `pip`。已在 Linux 验证。远程服务器只需提供 SFTP，无需安装 Herdr。Node 仅用于开发测试。
+需要 Linux/macOS、Node.js >= 22.15 与 OpenSSH（无需 Python）。已在 Linux 验证。远程服务器只需提供 SFTP，无需安装 Herdr。
 
 ```sh
 cd sftp
@@ -18,12 +18,12 @@ herdr-app do mod.open --name sftp
 
 以上命令从仓库根目录开始；后续安装入口和开发命令均在本包目录 `sftp/` 运行。
 
-安装器将 mod 复制到 `${HERDR_APP_HOME:-~/.config/herdr-app}/mods/sftp`，在该目录的 `.venv` 中安装 Paramiko，并运行 `herdr-app check`。再次运行可更新本 mod；拒绝覆盖其他来源的同名 mod。
+安装器将 mod 复制到 `${HERDR_APP_HOME:-~/.config/herdr-app}/mods/sftp`（检查系统已安装 `node` 并清理旧版 `.venv`/`backend.py`），再运行 `herdr-app check`。再次运行可更新本 mod；拒绝覆盖其他来源的同名 mod。
 
 在当前个人布局的 Settings 上方添加入口：
 
 ```sh
-python3 install-launcher.py
+./install-launcher.mjs
 ```
 
 入口安装器只在有 `sidebar-footer` 的个人布局插入一个 28px 的 `sftp` block，保留原文件备份。官方布局须先用 `layout.clone` 复制。没有入口时仍可通过命令打开。
@@ -43,22 +43,19 @@ python3 install-launcher.py
 
 当前不支持递归传输文件夹、传输符号链接、覆盖文件、断点续传、远程编辑或删除。可以进入文件夹后多选普通文件。单个目录最多 10,000 项；单次浏览操作限时 24 秒，单文件传输最多一小时。
 
-这个 mod 会运行 `hc`、Python 和 `ssh`，读取用户选择的本地/远程目录及 SSH 配置，向所选服务器发起连接，并按用户操作读写文件。任务状态保存在 `data/sftp/jobs/`，完成记录不包含文件内容。
+这个 mod 会运行 `hc`、`node` 和 `ssh`，读取用户选择的本地/远程目录及 SSH 配置，向所选服务器发起连接，并按用户操作读写文件。任务状态保存在 `data/sftp/jobs/`，完成记录不包含文件内容。
 
 ## 开发与验证
 
 ```sh
-uv venv .venv
-uv pip install --python .venv/bin/python -r requirements.txt
 npm test
-.venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
 herdr-app check mods/sftp
 ```
 
-Python 测试使用本机 OpenSSH `sftp-server` 跑真实 SFTP 协议，覆盖 Unicode/特殊文件名、链接目录、二进制往返、同名冲突、目标竞争创建、取消清理及心跳过期。没有该程序时这些协议测试会明确跳过。
+测试使用 Node 原生测试器；协议测试使用本机 OpenSSH `sftp-server` 跑真实 SFTP 协议，覆盖 Unicode/特殊文件名、链接目录、二进制往返、同名冲突、目标竞争创建、取消清理及心跳过期。没有该程序时这些协议测试会明确跳过。
 
-原实现的验证记录：11 项 Python 测试、5 项 JavaScript 测试通过；独立 Xvfb 窗口中完成添加连接、双栏浏览、上传、下载及关闭面板取消正在运行的传输，也验证过真实 SSH 服务器上的后台任务往返和取消。预览来自独立测试服务器；整理仓库时沿用该预览，未重新连接个人服务器。
+验证记录：18 项 Node.js 测试（含真实 `sftp-server` 协议测试）全部通过。原实现的 UI 验证记录：独立 Xvfb 窗口中完成添加连接、双栏浏览、上传、下载及关闭面板取消正在运行的传输，也验证过真实 SSH 服务器上的后台任务往返和取消。预览来自独立测试服务器；整理仓库时沿用该预览，未重新连接个人服务器。
 
-实现分为 `main.js`（原生面板和任务控制）、`model.js`（连接/路径/排序/传输快照）、`backend.py`（OpenSSH 连接、SFTP 文件操作和后台任务）。`props.connection` 与 `props.localPath` 可用于从另一个 mod 打开指定位置；`props.launcher: true` 只渲染入口。
+实现分为 `main.js`（原生面板和任务控制）、`model.js`（连接/路径/排序/传输快照）、`backend.mjs`（零依赖 Node.js SFTP v3 客户端、OpenSSH 连接与后台任务）。`props.connection` 与 `props.localPath` 可用于从另一个 mod 打开指定位置；`props.launcher: true` 只渲染入口。
 
 移除时关闭面板，删除布局中 id 为 `sftp-launcher` 的 block，再删除 `mods/sftp`。连接参数和任务记录按需从 shared state / `data/sftp` 清理。

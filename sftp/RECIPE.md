@@ -24,15 +24,15 @@
 
 只有 `mods/sftp`。默认 `place: none`，`mod.open {name: "sftp"}` 打开。布局入口可用一个 28px block，content 为 `{mod: "sftp", props: {launcher: true}}`，放在 sidebar-footer 前。
 
-使用 gpui-kit 的 View/div/svg 和 gpui-base 的 InputState/Input、虚拟列表、Scrollbar。使用 herdr 的 theme、hc、exec、shared/setShared、props、home/appHome、nextCommand、pickFolder、openOverlay/closeOverlay、run。不依赖 DOM、Node 或外部网站。
+使用 gpui-kit 的 View/div/svg 和 gpui-base 的 InputState/Input、虚拟列表、Scrollbar。前端面板使用 herdr 的 theme、hc、exec、shared/setShared、props、home/appHome、nextCommand、pickFolder、openOverlay/closeOverlay、run，不依赖 DOM 或外部网站。
 
-`hc machine ls --json` 提供机器 target。Python + Paramiko 通过系统 `ssh -s … sftp` 管道执行真实 SFTP；系统 SSH 保留配置、ProxyJump 和 Agent。后台传输进程绕过 Herdr 单次 exec 的 30 秒上限，JSON 状态文件和取消标记保存在 app home 的 data/sftp/jobs。凭证提示使用 `hc run --bg --json --no-parent` 创建认证终端，在 dialog 中展示。
+`hc machine ls --json` 提供机器 target。零第三方依赖的 Node.js SFTP v3 后端（`backend.mjs`）通过系统 `ssh -s … sftp` 管道执行真实 SFTP；系统 SSH 保留配置、ProxyJump 和 Agent。后台传输进程绕过 Herdr 单次 exec 的 30 秒上限，JSON 状态文件和取消标记保存在 app home 的 data/sftp/jobs。凭证提示使用 `hc run --bg --json --no-parent` 创建认证终端，在 dialog 中展示。
 
 ## Watch out
 
 不要改官方 mods、frame 或类型文件。虚拟列表的延迟渲染中不能注册事件或创建 InputState：事件绑定在列表的 on_item_click 上。每个异步回调使用自己的 cx。载入目录要使用 epoch 丢弃旧请求；传输须固定连接和路径。
 
-Paramiko 的 listdir_iter 会流水线发送 READDIR，必须先完整消费返回，再做符号链接的 stat，不能交错。后台客户端使用 OpenSSH 严格校验主机密钥，不使用 accept-new/no。所有用户值通过 argv/JSON 传递，不拼 shell 命令。文件名保留 Unicode、空格、引号及换行；拒绝服务器返回的路径分隔符。
+后端会流水线发送 READDIR，必须先完整消费返回，再做符号链接的 stat，不能交错。后台客户端使用 OpenSSH 严格校验主机密钥，不使用 accept-new/no。所有用户值通过 argv/JSON 传递，不拼 shell 命令。文件名保留 Unicode、空格、引号及换行；拒绝服务器返回的路径分隔符。
 
 仅普通文件传输，无递归目录、符号链接传输、覆盖或续传；目录上限 10,000 项，浏览 24 秒，单文件传输一小时。已验证 Linux，未验证 macOS。临时文件清理失败时必须显示路径。Mod 热重载会结束当前 UI，后台依赖心跳退出。资产应复制进 app home；跨 app home 的目录符号链接会被资源加载器拒绝。
 

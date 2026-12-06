@@ -21,7 +21,7 @@
 
 在仓库根目录运行 `npm test` 和 `npm run check`。每次修改 mod 后都运行该 mod 的 `herdr-app check <目录>`，全部通过后再验收。
 
-JavaScript 测试使用 Node 原生测试器；Agent profiles 的测试按其既有约定关闭文件隔离。SFTP Python 测试使用本机 OpenSSH SFTP 服务端，不需要外部服务器；环境准备见根 README。测试跳过必须在结果中说明。
+JavaScript 测试使用 Node 原生测试器；Agent profiles 的测试按其既有约定关闭文件隔离。SFTP 协议测试使用本机 OpenSSH SFTP 服务端，不需要外部服务器。测试跳过必须在结果中说明。
 
 UI 或行为变化还须在隔离 app home 中验证：使用独立 core/session，安装 mod 文件，再测试初始画面、异步数据、延迟列表、键盘与指针操作。用 `herdr-app shot` 保存真实窗口画面，必要时裁剪 mod 区域更新 `preview.png`。不要把真实凭证或个人文件内容放进预览。
 

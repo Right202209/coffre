@@ -8,8 +8,7 @@
   },
   "scripts": {
     "check": "bash scripts/check.sh",
-    "test": "npm run test:js && npm run test:python",
-    "test:js": "node --test --test-isolation=none agent-profiles/mods/agent-profiles/tests/*.test.mjs && node --test sftp/tests/*.test.js && node --test system-status/mods/system-status/tests/*.test.mjs && node --test layouts/coffre-tabs/tests/*.test.mjs",
-    "test:python": "bash scripts/test-python.sh"
+    "test": "npm run test:js",
+    "test:js": "node --test --test-isolation=none agent-profiles/mods/agent-profiles/tests/*.test.mjs && node --test sftp/tests/*.test.js && node --test system-status/mods/system-status/tests/*.test.mjs && node --test layouts/coffre-tabs/tests/*.test.mjs"
   }
 }

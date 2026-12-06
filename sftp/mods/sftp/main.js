@@ -87,10 +87,10 @@ export default class Sftp extends View {
 
   async backend(request) {
     const folder = `${appHome()}/mods/sftp`;
-    const result = await exec(`${folder}/.venv/bin/python`, [`${folder}/backend.py`, `${appHome()}/data/sftp`, JSON.stringify(request)]);
+    const result = await exec("node", [`${folder}/backend.mjs`, `${appHome()}/data/sftp`, JSON.stringify(request)]);
     let data;
     try { data = JSON.parse(result.stdout); }
-    catch { throw new Error(result.stderr || "SFTP 后端未返回数据，请重新运行 install.sh"); }
+    catch { throw new Error(result.stderr || "SFTP 后端未返回数据，请确认已安装 Node.js >= 22.15 并重新运行 install.sh"); }
     if (!data.ok) throw new Error(data.error || "操作失败");
     return data;
   }
