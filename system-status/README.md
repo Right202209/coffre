@@ -1,6 +1,6 @@
 # 系统状态
 
-一个原生 [Herdr](https://herdr.dev/) 侧栏。“概览”显示当前 space 所在机器的系统指标；旁边的“系统文件”浏览对应 machine 的文件树，并为每台机器保留浏览位置。支持树状展开、拖放移动、右键菜单、复制路径及复制／改名。
+一个从顶部 Tab 右侧打开的原生 [Herdr](https://herdr.dev/) 面板，与 Files、Changes 共用右侧侧栏。“概览”显示当前 space 所在机器的系统指标；旁边的“系统文件”浏览对应 machine 的文件树，并为每台机器保留浏览位置。支持树状展开、拖放移动、右键菜单、复制路径及复制／改名。
 
 ![系统状态：系统文件标签](preview.png)
 
@@ -46,13 +46,56 @@ herdr-app check $target
 
 `mod.json` 使用 `place: none`，由当前布局决定系统状态的挂载位置。
 
-### Coffre 共享侧栏
+### 顶部 Tab 右侧入口（推荐）
 
-在窗口顶部点击「系统状态」、Files 或 Changes。三个入口共用同一个右侧侧栏，每次只显示一个面板。拖动侧栏分隔线调整宽度后，切换面板会沿用该宽度。[Coffre 布局](../layouts/coffre.json)
+在顶部 Tab 右侧，入口从左到右为 Files、Changes、「系统状态」。三个入口共用同一个右侧侧栏，每次只显示一个面板。拖动侧栏分隔线调整宽度后，切换面板会沿用该宽度。窗口变窄时，三个入口一起缩为带提示的图标；宽度不足时一起隐藏，给当前 Tab 留出空间。[Coffre 布局](../layouts/coffre.json) 已包含这套结构。
 
-再次点击当前入口，或点击系统状态面板右上角的关闭按钮，都可以收起侧栏。切回某个 space 时，Coffre 恢复该 space 上次显示的面板或收起状态。切到尚无记录的 space 时，侧栏默认收起。
+再次点击当前入口，或点击系统状态面板右上角的关闭按钮，都可以收起侧栏。切回某个 space 或重新加载布局时，Coffre 恢复该 space 上次显示的面板或收起状态。切到尚无记录的 space 时，侧栏默认收起；首次加载且当前 space 尚无记录时，沿用布局保存的状态。
 
-### Herdr 个人布局
+仅安装 `system-status` 不会自动修改顶部 Tab。接入已有个人布局时，先安装上面的系统状态运行目录，再从仓库根目录复制配套的 Tab mod：
+
+```bash
+(
+  set -e
+  app_dir=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}
+  target="$app_dir/mods/coffre-tabs"
+  if [ -e "$target" ] || [ -L "$target" ]; then
+    echo "已有同名 Tab mod，请先改名并调整引用：$target" >&2
+    exit 1
+  fi
+  mkdir -p "$target"
+  cp layouts/coffre-tabs/*.js layouts/coffre-tabs/*.json layouts/coffre-tabs/*.svg "$target/"
+  herdr-app check "$target"
+)
+```
+
+如果使用官方布局，先执行 `herdr-app do layout.clone '{"name":"main","as":"my-layout"}'` 创建个人副本。在个人布局中，将顶部 `tabs` block 的 `content` 改为：
+
+```json
+{ "mod": "coffre-tabs", "props": { "language": "zh" } }
+```
+
+顶部 block 推荐高度 46px。将下面的 block 添加到现有 `panel` 容器内的 `panel-body` stack 的 `children`，与 Files、Changes 并列。保留原 `panel` 的宽度和分隔线；旧左侧系统状态启动按钮可以删除。
+
+```json
+{
+  "id": "system-status",
+  "type": "block",
+  "content": {
+    "mod": "system-status",
+    "props": {
+      "node": "system-status",
+      "hideNode": "panel",
+      "bare": true,
+      "language": "zh"
+    }
+  }
+}
+```
+
+Tab mod 根据 `content.mod` 识别系统状态面板，也支持自定义 block id。`coffre-tabs` 的 `props.language: "en"` 将入口显示为 System，`props.systemLabel` 可指定其他文字。系统状态自己的 `props.language` 控制面板内文字。
+
+### 独立挂载（可选）
 
 要从 Herdr 官方布局开始独立挂载系统状态，先复制布局。
 
@@ -85,7 +128,7 @@ herdr-app do layout.clone '{"name":"main","as":"my-layout"}'
 | --- | --- | --- |
 | `node` | 未设置 | 对应布局 block 的 id，用于判断面板可见性。启动按钮可用它指定目标。 |
 | `hideNode` | 共享面板的 `panel` 或独立面板的 `node` | 覆盖关闭按钮要隐藏的布局节点。 |
-| `launcher` | `false` | 将此副本渲染为启动按钮。省略 `node` 时优先使用共享侧栏里的系统状态，随后查找 `system-status-panel`。 |
+| `launcher` | `false` | 兼容旧个人布局的侧栏启动按钮；顶部入口由 `coffre-tabs` 提供，不需要此参数。省略 `node` 时优先使用共享侧栏里的系统状态，随后查找 `system-status-panel`。 |
 | `bare` | `false` | 使用布局提供的背景和边框。Coffre 中设为 `true`。 |
 | `space` | 当前 space | 固定到指定 space 的 machine；同时影响概览和文件树。 |
 | `language` | `"zh"` | 中文；设为 `"en"` 使用英文。 |

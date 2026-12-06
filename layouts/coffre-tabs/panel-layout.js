@@ -6,6 +6,18 @@ const NARROW_TAB_THRESHOLD = 145;
 const FILES_LABEL_WIDTH = 64;
 const CHANGES_LABEL_WIDTH = 86;
 const ICON_BUTTON_WIDTH = 32;
+const BUILTIN_PANELS = [
+  { id: "files", label: "Files", icon: "mods/files/file.svg", labelWidth: FILES_LABEL_WIDTH },
+  { id: "changes", label: "Changes", icon: "mods/changes/changes.svg", labelWidth: CHANGES_LABEL_WIDTH },
+];
+
+function nodeVisible(root, id, visible = true) {
+  if (!root || typeof root !== "object") return false;
+  const active = visible && !root.hidden;
+  if (root.id === id) return active;
+  return (root.children ?? []).some(child => nodeVisible(child, id,
+    active && (root.type !== "stack" || root.active === child.id)));
+}
 
 export function resolveStandaloneSystemPanel(root, options = {}) {
   if (!root || typeof root !== "object") return null;
@@ -34,12 +46,27 @@ function estimateLabelWidth(label) {
   return Math.max(FILES_LABEL_WIDTH, 38 + textWidth);
 }
 
-export function computePanelLayout({ tabRoom, enabled = [], hasSystemPanel = false, systemLabel = "系统状态" }) {
-  const builtinCount = enabled.filter(panel => panel === "files" || panel === "changes").length;
-  const builtinWidth = (enabled.includes("files") ? FILES_LABEL_WIDTH : 0)
-    + (enabled.includes("changes") ? CHANGES_LABEL_WIDTH : 0);
-  const panelWidths = builtinWidth + (hasSystemPanel ? estimateLabelWidth(systemLabel) : 0);
-  const iconWidths = (builtinCount + (hasSystemPanel ? 1 : 0)) * ICON_BUTTON_WIDTH;
+// Every entry uses the same tab-row control; only legacy standalone targets toggle separately.
+export function resolvePanelEntries(root, workspacePanels = ["files", "changes"], options = {}) {
+  const panel = findNode(root, "panel"), body = findNode(panel, "panel-body");
+  const available = body?.type === "stack" ? body.children ?? [] : [];
+  const requested = Array.isArray(workspacePanels) ? workspacePanels : ["files", "changes"];
+  const panels = BUILTIN_PANELS
+    .filter(entry => requested.includes(entry.id) && available.some(child => child.id === entry.id))
+    .map(entry => ({ ...entry, active: nodeVisible(root, entry.id) }));
+  const system = available.find(child => child.content?.mod === "system-status" && !child.content.props?.launcher);
+  const standalone = system ? null : resolveStandaloneSystemPanel(root, options);
+  if (system || standalone) {
+    const label = resolveSystemLabel(options);
+    panels.push({ id: system?.id ?? "system-status", label, icon: "mods/system-status/system.svg",
+      labelWidth: estimateLabelWidth(label), standalone, active: nodeVisible(root, (system ?? standalone).id) });
+  }
+  return { panel, body, panels, enabled: panels.filter(entry => !entry.standalone).map(entry => entry.id) };
+}
+
+export function computePanelLayout({ tabRoom, panels = [] }) {
+  const panelWidths = panels.reduce((width, entry) => width + entry.labelWidth, 0);
+  const iconWidths = panels.length * ICON_BUTTON_WIDTH;
   const panelLabels = tabRoom >= MIN_TAB_WIDTH + panelWidths;
   const panelIcons = panelLabels || tabRoom >= MIN_TAB_WIDTH + iconWidths;
   const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);

@@ -1,12 +1,12 @@
 # 系统状态
 
-一个原生 Herdr 侧栏，顶部在“概览”和“系统文件”之间切换。概览显示当前 space 所在机器的资源情况；系统文件跟随 machine 浏览文件树，为每台机器保留位置，支持右键菜单、复制路径、复制以及拖放移动文件和文件夹。
+一个原生 Herdr 面板，从顶部 Tab 右侧的「系统状态」入口打开，与 Files、Changes 共用右侧侧栏。面板内在“概览”和“系统文件”之间切换。概览显示当前 space 所在机器的资源情况；系统文件跟随 machine 浏览文件树，为每台机器保留位置，支持右键菜单、复制路径、复制以及拖放移动文件和文件夹。
 
 ![系统状态](preview.png)
 
 ## What you see
 
-Coffre 的右侧容器 `panel` 默认宽 368 逻辑像素，用户可拖动分隔线调整。独立挂载时推荐 344 逻辑像素。顶部标签栏包含两个标签、刷新按钮和概览的暂停按钮，有可关闭的布局节点或对话框时显示关闭按钮。底部 27px 状态栏，中间区域可以滚动。整体使用当前 `theme()` 的 chrome、foreground、muted、selected、border 和 input 色，正文 11px，指标数字使用 Geist Mono。
+窗口顶部 Tab 右侧依次显示 Files、Changes、「系统状态」，位于窗口控制按钮之前。三个按钮统一使用 28px 高度、14px 图标及选中底色；窗口变窄时一起收为图标并显示提示，空间不足时一起隐藏。Coffre 的右侧容器 `panel` 默认宽 368 逻辑像素，用户可拖动分隔线调整。独立挂载时推荐 344 逻辑像素。面板内顶部标签栏包含两个标签、刷新按钮和概览的暂停按钮，有可关闭的布局节点或对话框时显示关闭按钮。底部 27px 状态栏，中间区域可以滚动。整体使用当前 `theme()` 的 chrome、foreground、muted、selected、border 和 input 色，正文 11px，指标数字使用 Geist Mono。
 
 概览先显示机器名，然后是 CPU、内存、磁盘、网络四张卡片，两列排列；窄于 260px 时改为单列。每张卡片包含图标、17px 主指标、详情、64px 使用率环和 34px 趋势图。继续向下显示负载、运行时间、系统、内核、交换空间和采集耗时，以及每核负载、磁盘、网络接口和进程内存。各明细最多显示 12 个核心、12 个磁盘、5 个网卡、5 个进程。资源条超过 60% 为黄色，超过 85% 使用主题 blocked 色。
 
@@ -30,11 +30,12 @@ Coffre 的右侧容器 `panel` 默认宽 368 逻辑像素，用户可拖动分�
 
 一个 `mods/system-status/` 目录，`main.js` 默认导出继承 View 的类，`mod.json` 设置 `place: none` 和 `focusable: true`。个人布局中使用一个 block，推荐 size 344px、min 220px，并把节点 id 通过 `props.node` 传给 mod。无需依赖其他自定义 mod。
 
-Coffre 将系统状态、Files 和 Changes 放入 `panel` 下的 `panel-body` stack。`panel` 定义三个面板共用的位置和宽度。`coffre-tabs` 用 `layout.select` 选择 stack 的活动子项，用 `layout.show` 和 `layout.hide` 控制 `panel`，并在自己的 `localStorage` 中按 space 保存活动面板或收起状态。
+Coffre 将系统状态、Files 和 Changes 放入 `panel` 下的 `panel-body` stack。`panel` 定义三个面板共用的位置和宽度。`coffre-tabs/panel-layout.js` 将三个面板解析为统一的按钮描述，计算标签及图标宽度，忽略旧启动按钮，并根据节点及祖先、stack 的可见性判断选中状态。`coffre-tabs/main.js` 用同一个按钮渲染函数生成顶部入口，用 `layout.select` 选择 stack 的活动子项，用 `layout.show` 和 `layout.hide` 控制 `panel`，并在自己的 `localStorage` 中按 space 保存活动面板或收起状态。首次加载也恢复已保存的状态。
 
-系统状态使用 `node: "system-status"` 跟踪可见性，用 `bare: true` 沿用布局背景。关闭时优先使用显式 `hideNode`，省略时自动查找共享容器 `panel`，独立挂载时使用 `node`。设置 `launcher: true` 的副本渲染为启动按钮，打开共享面板时先选择系统状态子项，再显示 `panel`。系统状态已经可见时，启动按钮隐藏 `panel`。
+系统状态使用 `node: "system-status"` 跟踪可见性，用 `bare: true` 沿用布局背景。关闭时优先使用显式 `hideNode`，省略时自动查找共享容器 `panel`，独立挂载时使用 `node`。顶部入口由 `coffre-tabs` 提供，不在左侧另挂启动按钮。旧个人布局的 `launcher: true` 由独立的 `launcher.js` 兼容，启动按钮不初始化监控和文件浏览器；打开共享面板时先选择系统状态子项，再显示 `panel`，已经可见时隐藏 `panel`。
 
 - `main.js`、`context.js`：标签、生命周期、机器与可见性判断。
+- `launcher.js`：兼容旧个人布局的启动按钮，独立处理焦点与关闭。
 - `coordinator.js`：按机器共享的样本、24 点历史、请求租约与退避。
 - `collectors.js`、`protocol.js`、`metrics.js`：系统命令、带边界的十六进制协议和指标解析。
 - `ui.js`、`charts.js`、`graphics.js`：卡片、进度条和动态图表 SVG。

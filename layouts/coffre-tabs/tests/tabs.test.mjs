@@ -231,21 +231,56 @@ test("panel-layout helpers resolve system panel node, label, and responsive budg
   assert.equal(resolveSystemLabel({ language: "en" }), "System");
   assert.equal(resolveSystemLabel({ systemLabel: "监控" }), "监控");
 
-  const wide = computePanelLayout({ tabRoom: 600, enabled: ["files", "changes"], hasSystemPanel: true, systemLabel: "系统状态" });
+  const panels = [{ labelWidth: 64 }, { labelWidth: 86 }, { labelWidth: 90 }];
+  const wide = computePanelLayout({ tabRoom: 600, panels });
   assert.equal(wide.panelLabels, true);
   assert.equal(wide.panelIcons, true);
 
-  const medium = computePanelLayout({ tabRoom: 220, enabled: ["files", "changes"], hasSystemPanel: true, systemLabel: "系统状态" });
+  const medium = computePanelLayout({ tabRoom: 220, panels });
   assert.equal(medium.panelLabels, false);
   assert.equal(medium.panelIcons, true);
 
-  const tiny = computePanelLayout({ tabRoom: 150, enabled: ["files", "changes"], hasSystemPanel: true, systemLabel: "系统状态" });
+  const tiny = computePanelLayout({ tabRoom: 150, panels });
   assert.equal(tiny.panelLabels, false);
   assert.equal(tiny.panelIcons, false);
 
-  const noSystem = computePanelLayout({ tabRoom: 260, enabled: ["files", "changes"], hasSystemPanel: false, systemLabel: "系统状态" });
+  const noSystem = computePanelLayout({ tabRoom: 260, panels: panels.slice(0, 2) });
   assert.equal(noSystem.panelLabels, true);
   assert.equal(noSystem.panelIcons, true);
+});
+
+test("panel entries discover the system view, ignore launchers, and share one button order", async () => {
+  const { resolvePanelEntries } = await import("../panel-layout.js");
+  const { findNode } = await import("../sidebar.js");
+  const tree = makeLayout({ panelHidden: false, panelActive: "monitor" });
+  const body = findNode(tree, "panel-body");
+  body.children[2].id = "monitor";
+  body.children.unshift({ id: "old-launcher", type: "block", content: { mod: "system-status", props: { launcher: true } } });
+  const { panels, enabled } = resolvePanelEntries(tree, ["changes", "files", "files", "unknown"], { systemLabel: "资源监控" });
+  assert.deepEqual(panels.map(panel => panel.id), ["files", "changes", "monitor"]);
+  assert.deepEqual(enabled, ["files", "changes", "monitor"]);
+  assert.equal(panels[2].label, "资源监控");
+  assert.equal(panels[2].active, true);
+  assert.equal(panels[2].icon, "mods/system-status/system.svg");
+  findNode(tree, "work").hidden = true;
+  assert.ok(resolvePanelEntries(tree).panels.every(panel => !panel.active));
+  body.children.pop();
+  assert.deepEqual(resolvePanelEntries(tree).enabled, ["files", "changes"]);
+});
+
+test("standalone panel buttons respect hidden ancestors and inactive stacks", async () => {
+  const { resolvePanelEntries } = await import("../panel-layout.js");
+  const { findNode } = await import("../sidebar.js");
+  const tree = makeLayout({ stackSystem: false, standaloneId: "custom-sys" });
+  const options = { systemNode: "custom-sys" };
+  assert.equal(resolvePanelEntries(tree, [], options).panels[0].active, true);
+  findNode(tree, "sheet").hidden = true;
+  assert.equal(resolvePanelEntries(tree, [], options).panels[0].active, false);
+  findNode(tree, "sheet").hidden = false;
+  const sheet = findNode(tree, "sheet");
+  sheet.type = "stack";
+  sheet.active = "main";
+  assert.equal(resolvePanelEntries(tree, [], options).panels[0].active, false);
 });
 
 test("system status replaces Files and uses the same button to close the right panel", async () => {
@@ -331,6 +366,64 @@ test("coffre-tabs restores system status per space and records a close from insi
   findNode(host.layout, "panel").hidden = true;
   assert.equal(findEl(view.render(cx), "panel-system-status").attrs.bg, undefined);
   assert.deepEqual(JSON.parse(storage.get("panels")), { "sp-1": null, "sp-2": "changes" });
+});
+
+test("coffre-tabs restores a remembered panel or closed state on initial load", async () => {
+  const { default: CoffreTabs } = await import("../main.js");
+  const { findNode } = await import("../sidebar.js");
+  for (const remembered of ["files", "changes", "system-status", null]) {
+    storage.clear();
+    storage.set("panels", JSON.stringify({ "sp-1": remembered }));
+    host.runs = [];
+    host.spaces = [{ id: "sp-1", active: true }];
+    host.layout = makeLayout({ panelHidden: remembered !== null, panelActive: "files" });
+    const panel = findNode(host.layout, "panel");
+    panel.size = { px: 517 };
+    const view = new CoffreTabs();
+    view.init();
+    const cx = makeCx();
+    view.syncPanel(host.spaces[0], panel, findNode(host.layout, "panel-body"), ["files", "changes", "system-status"], cx);
+    assert.deepEqual(host.runs, remembered === null
+      ? [{ cmd: "layout.hide", args: { id: "panel" } }]
+      : [
+        { cmd: "layout.select", args: { stack: "panel-body", child: remembered } },
+        { cmd: "layout.show", args: { id: "panel" } },
+      ]);
+    assert.equal(JSON.parse(storage.get("panels"))["sp-1"], remembered);
+    assert.equal(panel.size.px, 517);
+  }
+});
+
+test("unvisited spaces close the shared panel and returning restores a closed choice", async () => {
+  const { default: CoffreTabs } = await import("../main.js");
+  const { findNode } = await import("../sidebar.js");
+  storage.clear();
+  host.runs = [];
+  host.layout = makeLayout({ panelHidden: false, panelActive: "system-status" });
+  const panel = findNode(host.layout, "panel"), body = findNode(host.layout, "panel-body");
+  const view = new CoffreTabs();
+  view.init();
+  const cx = makeCx(), enabled = ["files", "changes", "system-status"];
+  view.syncPanel({ id: "sp-1" }, panel, body, enabled, cx);
+  view.syncPanel({ id: "sp-new" }, panel, body, enabled, cx);
+  assert.deepEqual(host.runs.splice(0), [{ cmd: "layout.hide", args: { id: "panel" } }]);
+  panel.hidden = true;
+  view.syncPanel({ id: "sp-new" }, panel, body, enabled, cx);
+  view.choosePanel({ id: "sp-new" }, "changes", cx);
+  panel.hidden = false;
+  body.active = "changes";
+  view.syncPanel({ id: "sp-new" }, panel, body, enabled, cx);
+  panel.hidden = true; // The panel's close button hides its containing column.
+  view.syncPanel({ id: "sp-new" }, panel, body, enabled, cx);
+  host.runs = [];
+  view.syncPanel({ id: "sp-1" }, panel, body, enabled, cx);
+  panel.hidden = false;
+  body.active = "system-status";
+  view.syncPanel({ id: "sp-1" }, panel, body, enabled, cx);
+  host.runs = [];
+  view.syncPanel({ id: "sp-new" }, panel, body, enabled, cx);
+  assert.deepEqual(host.runs, [{ cmd: "layout.hide", args: { id: "panel" } }]);
+  assert.deepEqual(JSON.parse(storage.get("panels")), { "sp-1": "system-status", "sp-new": null });
 });
 
 test("coffre-tabs can still toggle a standalone system panel in a personal layout", async () => {

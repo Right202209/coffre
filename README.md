@@ -34,7 +34,7 @@
 | --- | --- | --- | --- |
 | **Agent profiles** | 扫描已安装 Agent、管理启动参数与命名配置、拖拽排序及快捷启动浮窗 | 高频切换多种 CLI Agent 参数预设 | [使用说明](agent-profiles/README.md) · [构建配方](agent-profiles/RECIPE.md) |
 | **SFTP** | 读取 Herdr 机器或自定义 SSH 配置、本地/远程双栏浏览、传输队列与进度取消 | 本机与远程服务器之间安全上传/下载文件 | [使用说明](sftp/README.md) · [构建配方](sftp/RECIPE.md) |
-| **系统状态** | 实时系统资源指标（CPU/内存/磁盘/网络）与按 Machine 记忆位置的文件树（拖放/右键） | 侧栏实时监控与同机内文件快速管理 | [使用说明](system-status/README.md) · [构建配方](system-status/RECIPE.md) |
+| **系统状态** | 实时系统资源指标（CPU/内存/磁盘/网络）与按 Machine 记忆位置的文件树（拖放/右键） | 顶部 Tab 右侧入口，共用 Files / Changes 侧栏 | [使用说明](system-status/README.md) · [构建配方](system-status/RECIPE.md) |
 
 > [!TIP]
 > **跨机传输 vs 同机操作**：**系统状态**的文件树会随当前 `machine` 自动切换（同一 `machine` 内切换终端、会话或 `space` 会保留浏览位置），其中的复制与移动均在**该机器内部**执行；若需在**本机与远程**之间上传或下载文件，请使用 **SFTP** mod。
@@ -140,7 +140,9 @@ python3 install-launcher.py
 )
 ```
 
-2. 若当前使用官方布局，先克隆为个人布局，再将面板 block 加入布局行（`props.node` 需与 `id` 一致）：
+2. 推荐按[顶部 Tab 右侧入口安装说明](system-status/README.md#顶部-tab-右侧入口推荐)安装 `coffre-tabs`，将系统状态加入 Files、Changes 所在的 `panel-body` stack。三个入口共用右侧面板和宽度，再次点击当前入口即可收起。
+
+如需独立挂载，先将官方布局克隆为个人布局，再将下面的面板 block 加入布局行（`props.node` 需与 `id` 一致）：
 
 ```bash
 herdr-app do layout.clone '{"name":"main","as":"my-layout"}'

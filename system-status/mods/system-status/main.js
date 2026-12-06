@@ -4,30 +4,19 @@ import { hc, theme, layout, run, props, focused, spaces, machines, panes, shared
 import { collect } from "./collectors.js";
 import { nativeWindows } from "./core-exec.js";
 import { Coordinator } from "./coordinator.js";
-import { currentTarget, panelVisible, findNode, findSharedPanel } from "./context.js";
+import { currentTarget, panelVisible, findSharedPanel } from "./context.js";
 import { Graphics } from "./graphics.js";
 import { overview } from "./ui.js";
 import { translations } from "./i18n.js";
 import { FileBrowser } from "./file-browser.js";
+import { SystemStatusLauncher } from "./launcher.js";
 
 export default class SystemStatus extends View {
   init(_options, cx) {
     this.options = props() ?? {};
     this.closed = false;
     if (this.options.launcher) {
-      this.handle = cx.focus_handle();
-      this.lastSidebarPx = findNode(layout(), "sidebar")?.size?.px;
-      this.launcherWidth = this.lastSidebarPx ?? 268;
-      if (!checking()) {
-        this.commandTask = cx.spawn(async cx => {
-          for (;;) {
-            const command = await nextCommand();
-            if (!command) break;
-            if (command === "focus") this.handle.focus();
-            cx.notify();
-          }
-        });
-      }
+      this.launcher = new SystemStatusLauncher(this.options, cx);
       return;
     }
     this.id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -103,8 +92,7 @@ export default class SystemStatus extends View {
   }
   async close() {
     this.closed = true; this.timer?.cancel(); this.commandTask?.cancel();
-    this.handle?.release();
-    if (this.options.launcher) return;
+    if (this.launcher) { this.launcher.close(); return; }
     this.files?.close();
     this.coordinator?.release(Date.now());
     for (const handle of this.handles ?? []) handle.release();
@@ -118,58 +106,6 @@ export default class SystemStatus extends View {
     this.activeTab = tab; this.handles[tab === "files" ? 1 : 0].focus();
     setShared("system-status.tab", tab);
     this.tick(cx); cx.notify();
-  }
-  togglePanel() {
-    const tree = layout();
-    const sharedPanel = findSharedPanel(tree, this.options.node);
-    if (sharedPanel) {
-      const { panel, stack, child } = sharedPanel;
-      if (panelVisible(tree, { node: child.id }, [], null)) {
-        run("layout.hide", { id: panel.id });
-      } else {
-        run("layout.select", { stack: stack.id, child: child.id });
-        run("layout.show", { id: panel.id });
-      }
-      return;
-    }
-    const targetId = this.options.node ?? "system-status-panel";
-    if (findNode(tree, targetId)) run("layout.toggle", { id: targetId });
-    else run("mod.open", { name: "system-status" });
-  }
-  renderLauncher(t, l) {
-    const tree = layout();
-    const targetId = findSharedPanel(tree, this.options.node)?.child.id ?? this.options.node ?? "system-status-panel";
-    const active = panelVisible(tree, { node: targetId }, [], null);
-    const sidebarPx = findNode(tree, "sidebar")?.size?.px;
-    if (typeof sidebarPx === "number" && sidebarPx !== this.lastSidebarPx) {
-      this.lastSidebarPx = sidebarPx;
-      this.launcherWidth = sidebarPx;
-    }
-    const narrow = this.launcherWidth < 160;
-    const focused = this.handle.is_focused();
-    const zoom = Number(settings()?.zoom) || 1;
-    return h_flex().id("system-status-launcher").size_full().bg(t.chrome).px(narrow ? 0 : 8)
-      .items_center().when(narrow, el => el.justify_center()).text_size(12.5).overflow_hidden()
-      .track_focus(this.handle)
-      .on_size_change((size, cx) => {
-        const width = size.width / zoom;
-        if (Math.abs(width - this.launcherWidth) > 1) { this.launcherWidth = width; cx.notify(); }
-      })
-      .on_key_down((e, cx) => {
-        if (e.key === "enter" || e.key === "space") { this.togglePanel(); cx.stop_propagation(); }
-        else if (e.key === "escape") { run("pane.go", { direction: "right" }); cx.stop_propagation(); }
-      })
-      .child(h_flex().id("toggle-system-status").h(28)
-        .when(narrow, el => el.w(28).justify_center().tooltip(l.system))
-        .when(!narrow, el => el.w_full().px(8).gap(9))
-        .items_center().rounded(7).cursor_pointer()
-        .when(active || focused, el => el.bg(t.selected).text_color(t.foreground))
-        .when(!active && !focused, el => el.text_color(t.muted))
-        .hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => this.togglePanel())
-        .child(svg("mods/system-status/system.svg").size(14).flex_none().when(active, el => el.text_color(t.accent)))
-        .when(!narrow, el => el.child(div().flex_1().min_w(0).truncate().child(l.system)))
-        .when(!narrow && active, el => el.child(div().size(5).flex_none().rounded_full().bg(t.accent))));
   }
   tab(index, id, label, icon, t, bare) {
     const active = this.activeTab === id, handle = this.handles[index];
@@ -200,7 +136,7 @@ export default class SystemStatus extends View {
   }
   render(cx) {
     const t = theme(), l = translations(this.options.language);
-    if (this.options.launcher) return this.renderLauncher(t, l);
+    if (this.launcher) return this.launcher.render(t, l);
     const { target, visible, key } = this.context();
     const bare = this.options.bare === true;
     const overlay = typeof this.options.overlay === "string" ? this.options.overlay : null;

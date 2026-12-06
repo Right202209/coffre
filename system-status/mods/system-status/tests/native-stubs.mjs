@@ -6,6 +6,18 @@ export const settings = () => ({ zoom: host.zoom, wsl: host.wsl });
 export const window = () => ({ platform: host.platform });
 export const shared = key => host.saved[key];
 export const setShared = (key, value) => { host.saved[key] = value; };
+export class View {}
+export const props = () => host.props ?? {};
+export const layout = () => host.layout ?? null;
+export const focused = () => host.focused ?? null;
+export const machines = () => host.machines ?? [];
+export const panes = () => host.panes ?? [];
+export const theme = () => host.theme ?? {};
+export const checking = () => host.checking ?? true;
+export const run = (command, args) => { (host.runs ??= []).push({ command, args }); };
+export const nextCommand = async () => null;
+export const closeOverlay = id => { host.closedOverlay = id; };
+export const appHome = () => { throw new Error("App home is unavailable in controller tests"); };
 export const div = () => { throw new Error("Use the native renderer for UI tests"); };
 export const svg = div, h_flex = div, v_flex = div, v_virtual_list = div;
 export const Scrollbar = {}, Input = {};

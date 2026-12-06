@@ -110,7 +110,7 @@ Optional: add a 28px launcher button above Settings in your personal layout (run
 python3 install-launcher.py
 ```
 
-### System status (recommended as a personal layout block)
+### System status (tab-row entry on the right)
 
 ```bash
 (
@@ -127,7 +127,9 @@ python3 install-launcher.py
 )
 ```
 
-Clone an official layout if needed (`herdr-app do layout.clone '{"name":"main","as":"my-layout"}'`), then add the block to a row with `language: "en"` if desired:
+For the recommended integration, follow the [tab-row installation instructions](system-status/README.md#顶部-tab-右侧入口推荐): install `coffre-tabs` and add System status to the existing `panel-body` stack beside Files and Changes. The three buttons appear on the right of the top tab row, share one resizable panel, and remember the open or closed choice per space. Set the tab mod's `props.language` to `"en"` for a System label.
+
+For an independent panel, clone an official layout if needed (`herdr-app do layout.clone '{"name":"main","as":"my-layout"}'`), then add the block below to a row with `language: "en"` if desired:
 
 ```json
 {

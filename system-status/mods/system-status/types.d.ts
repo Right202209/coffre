@@ -6,7 +6,7 @@ export interface ModOptions {
   hideNode?: string;
   /** Render without outer chrome background so the layout sheet surface and corners show through. */
   bare?: boolean;
-  /** Render a compact sidebar toggle button for `node` or the detected shared panel. */
+  /** Legacy sidebar toggle. The recommended tab-row entry is provided by coffre-tabs. */
   launcher?: boolean;
   /** Overlay id passed by Herdr when opened with `mod.open` / `openOverlay`. */
   overlay?: string;
